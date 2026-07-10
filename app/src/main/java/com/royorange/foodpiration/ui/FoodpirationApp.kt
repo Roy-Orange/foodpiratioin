@@ -19,6 +19,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Velocity
 import androidx.compose.ui.unit.dp
@@ -430,7 +434,7 @@ private fun FormSection(title: String, icon: androidx.compose.ui.graphics.vector
 
 @Composable
 private fun DateInput(label: String, value: LocalDate?, derived: Boolean, onPick: (LocalDate?) -> Unit, onClear: () -> Unit) {
-    Box(Modifier.fillMaxWidth().clickable(enabled = !derived) { onPick(value) }) {
+    Box(Modifier.fillMaxWidth()) {
         OutlinedTextField(
             value = value?.format(DateTimeFormatter.ISO_LOCAL_DATE).orEmpty(),
             onValueChange = {},
@@ -442,11 +446,25 @@ private fun DateInput(label: String, value: LocalDate?, derived: Boolean, onPick
             trailingIcon = {
                 Row {
                     if (value != null) IconButton(onClick = onClear) { Icon(Icons.Default.Close, "清除") }
-                    if (!derived) Icon(Icons.Default.CalendarMonth, null, modifier = Modifier.padding(end = 12.dp))
+                    if (!derived) IconButton(onClick = { onPick(value) }) {
+                        Icon(Icons.Default.CalendarMonth, "选择日期")
+                    }
                 }
             },
             shape = RoundedCornerShape(14.dp),
         )
+        if (!derived) {
+            Box(
+                Modifier
+                    .matchParentSize()
+                    .padding(end = if (value == null) 48.dp else 96.dp)
+                    .semantics {
+                        contentDescription = "$label 日期选择器"
+                        role = Role.Button
+                    }
+                    .clickable { onPick(value) },
+            )
+        }
     }
 }
 
