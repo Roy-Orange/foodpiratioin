@@ -36,14 +36,14 @@ class FoodLogicTest {
 
     @Test fun `filter combines query tags and sort`() {
         val foods = listOf(
-            FoodItem(id = 1, name = "苹果汁", type = FoodType.DRINK, location = FoodLocation.FRIDGE, expiryDate = LocalDate.of(2026, 8, 1)),
-            FoodItem(id = 2, name = "苹果", type = FoodType.FRUIT, location = FoodLocation.OUTSIDE, expiryDate = LocalDate.of(2026, 7, 20)),
-            FoodItem(id = 3, name = "牛奶", type = FoodType.DRINK, location = FoodLocation.FRIDGE, expiryDate = LocalDate.of(2026, 7, 15)),
+            FoodItem(id = 1, name = "苹果汁", tag = "饮料", location = "冰箱", expiryDate = LocalDate.of(2026, 8, 1)),
+            FoodItem(id = 2, name = "苹果", tag = "水果", location = "外面", expiryDate = LocalDate.of(2026, 7, 20)),
+            FoodItem(id = 3, name = "牛奶", tag = "饮料", location = "冰箱", expiryDate = LocalDate.of(2026, 7, 15)),
         )
         val filtered = foods.applyFilter(FoodFilter(
             query = "苹果",
-            types = setOf(FoodType.DRINK),
-            locations = setOf(FoodLocation.FRIDGE),
+            tags = setOf("饮料"),
+            locations = setOf("冰箱"),
         ))
         assertEquals(listOf(1L), filtered.map { it.id })
         assertEquals(listOf(1L, 2L, 3L), foods.applyFilter(FoodFilter(ascending = false)).map { it.id })

@@ -1,524 +1,83 @@
 @file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
-
 package com.royorange.foodpiration.ui
 
 import android.app.DatePickerDialog
 import android.app.TimePickerDialog
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.*
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.*
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
-import androidx.compose.ui.input.nestedscroll.nestedScroll
+import androidx.compose.ui.graphics.*
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.semantics.Role
-import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.role
-import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.unit.Velocity
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.core.content.FileProvider
 import com.royorange.foodpiration.data.*
-import com.royorange.foodpiration.domain.FoodDates
-import com.royorange.foodpiration.domain.Urgency
+import com.royorange.foodpiration.domain.*
 import com.royorange.foodpiration.notifications.ReminderTime
-import kotlinx.coroutines.launch
+import java.io.File
+import java.math.BigDecimal
 import java.time.LocalDate
-import java.time.format.DateTimeFormatter
 
-@Composable
-fun FoodpirationApp(viewModel: MainViewModel) {
-    val state by viewModel.state.collectAsState()
-    val snackbar = remember { SnackbarHostState() }
-    LaunchedEffect(state.savedMessage) {
-        state.savedMessage?.let { snackbar.showSnackbar(it) }
-    }
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        containerColor = MaterialTheme.colorScheme.background,
-        topBar = {
-            Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-                Row(
-                    Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 14.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Icon(Icons.Default.Kitchen, null, tint = MaterialTheme.colorScheme.primary)
-                    Spacer(Modifier.width(10.dp))
-                    Text("Foodpiration", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
-                }
-                PrimaryTabRow(selectedTabIndex = state.tab.ordinal) {
-                    Tab(
-                        selected = state.tab == AppTab.EXPIRY,
-                        onClick = { viewModel.selectTab(AppTab.EXPIRY) },
-                        text = { Text("到期") },
-                        icon = { Icon(Icons.Default.Event, null) },
-                    )
-                    Tab(
-                        selected = state.tab == AppTab.INPUT,
-                        onClick = { viewModel.selectTab(AppTab.INPUT) },
-                        text = { Text(if (state.form.editingId == 0L) "输入" else "编辑") },
-                        icon = { Icon(Icons.Default.AddCircle, null) },
-                    )
-                }
-            }
-        },
-    ) { padding ->
-        when (state.tab) {
-            AppTab.EXPIRY -> ExpiryScreen(state, viewModel, Modifier.padding(padding))
-            AppTab.INPUT -> FoodFormScreen(state, viewModel, Modifier.padding(padding))
+@Composable fun FoodpirationApp(viewModel: MainViewModel) {
+    val state by viewModel.state.collectAsState(); val snackbar=remember{SnackbarHostState()}; var backupMenu by remember{mutableStateOf(false)}; val context=LocalContext.current
+    val backupPrefs=remember{context.getSharedPreferences("backup",android.content.Context.MODE_PRIVATE)}
+    val tree=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()){uri->uri?.let{ runCatching{context.contentResolver.takePersistableUriPermission(it,android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION or android.content.Intent.FLAG_GRANT_WRITE_URI_PERMISSION)};backupPrefs.edit().putString("tree",it.toString()).apply();viewModel.exportBackup(it)}}
+    val importFile=rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()){it?.let(viewModel::inspectBackup)}
+    LaunchedEffect(state.savedMessage,state.backup.message){(state.savedMessage?:state.backup.message)?.let{snackbar.showSnackbar(it);if(state.backup.message!=null)viewModel.clearBackupMessage()}}
+    Scaffold(snackbarHost={SnackbarHost(snackbar)},topBar={Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()){
+        Row(Modifier.fillMaxWidth().padding(horizontal=16.dp,vertical=10.dp),verticalAlignment=Alignment.CenterVertically){
+            if(state.showForm) IconButton(viewModel::closeForm){Icon(Icons.Default.ArrowBack,"返回")} else Icon(Icons.Default.Kitchen,null,tint=MaterialTheme.colorScheme.primary)
+            Spacer(Modifier.width(8.dp));Text(if(state.showForm) if(state.form.editingId==0L)"添加食品" else "编辑食品" else "Foodpiration",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+            if(!state.showForm){Box{IconButton({backupMenu=true}){Icon(Icons.Default.Settings,"数据管理")};DropdownMenu(backupMenu,{backupMenu=false}){DropdownMenuItem({Text("一键导出备份")},{backupMenu=false;val saved=backupPrefs.getString("tree",null)?.let(Uri::parse);if(saved!=null)viewModel.exportBackup(saved)else tree.launch(null)},leadingIcon={Icon(Icons.Default.Upload,null)});DropdownMenuItem({Text("选择目录并导出")},{backupMenu=false;tree.launch(null)},leadingIcon={Icon(Icons.Default.Folder,null)});DropdownMenuItem({Text("导入备份")},{backupMenu=false;importFile.launch(arrayOf("application/zip","application/octet-stream"))},leadingIcon={Icon(Icons.Default.Download,null)})}}}
         }
-    }
+        if(!state.showForm) PrimaryTabRow(state.tab.ordinal){Tab(state.tab==AppTab.EXPIRY,{viewModel.selectTab(AppTab.EXPIRY)},text={Text("到期")},icon={Icon(Icons.Default.Event,null)});Tab(state.tab==AppTab.ARCHIVE,{viewModel.selectTab(AppTab.ARCHIVE)},text={Text("过期和已吃完")},icon={Icon(Icons.Default.Inventory2,null)})}
+    }}){p->when{state.showForm->FoodFormScreen(state,viewModel,Modifier.padding(p));state.tab==AppTab.EXPIRY->ExpiryScreen(state,viewModel,Modifier.padding(p));else->ArchiveScreen(state,viewModel,Modifier.padding(p))}}
+    state.backup.summary?.let{s->AlertDialog({viewModel.clearBackupMessage()},title={Text("导入备份")},text={Text("导出时间：${s.exportedAt}\n食品：${s.foodCount} 条\n照片：${s.photoCount} 张\n\n请选择恢复方式。")},confirmButton={TextButton({viewModel.restoreBackup(RestoreMode.REPLACE)}){Text("覆盖当前数据")}},dismissButton={Row{TextButton({viewModel.clearBackupMessage()}){Text("取消")};TextButton({viewModel.restoreBackup(RestoreMode.MERGE)}){Text("合并")}}})}
 }
 
-@Composable
-private fun ExpiryScreen(state: UiState, viewModel: MainViewModel, modifier: Modifier) {
-    var filterOpen by remember { mutableStateOf(false) }
-    var deleteTarget by remember { mutableStateOf<FoodItem?>(null) }
-    val listState = rememberLazyListState()
-    val density = LocalDensity.current
-    var pulled by remember { mutableFloatStateOf(0f) }
-    val threshold = with(density) { 96.dp.toPx() }
-    val connection = remember(state.showExpired, listState) {
-        object : NestedScrollConnection {
-            override fun onPreScroll(available: androidx.compose.ui.geometry.Offset, source: androidx.compose.ui.input.nestedscroll.NestedScrollSource): androidx.compose.ui.geometry.Offset {
-                if (!state.showExpired && listState.firstVisibleItemIndex == 0 && listState.firstVisibleItemScrollOffset == 0 && available.y > 0) {
-                    pulled += available.y
-                    if (pulled >= threshold) {
-                        viewModel.revealExpired()
-                        pulled = 0f
-                    }
-                } else if (available.y < 0) pulled = 0f
-                return androidx.compose.ui.geometry.Offset.Zero
-            }
-            override suspend fun onPostFling(consumed: Velocity, available: Velocity): Velocity {
-                pulled = 0f
-                return Velocity.Zero
-            }
-        }
-    }
+@Composable private fun SearchAndFilters(state:UiState,vm:MainViewModel,showAdd:Boolean){Column{Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){OutlinedTextField(state.filter.query,vm::setQuery,Modifier.weight(1f),placeholder={Text("搜索食品名称")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(18.dp));if(showAdd){Spacer(Modifier.width(8.dp));FilledTonalIconButton(vm::openNew,Modifier.size(52.dp)){Icon(Icons.Default.Add,"添加食品")}}};LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp),contentPadding=PaddingValues(vertical=8.dp)){item{FilterChip(state.filter.ascending,{vm.setAscending(!state.filter.ascending)},{Text(if(state.filter.ascending)"到期由近到远" else "到期由远到近")})};items(state.tags){t->FilterChip(t in state.filter.tags,{vm.toggleTag(t)},{Text(t)})};items(state.locations){l->FilterChip(l in state.filter.locations,{vm.toggleLocation(l)},{Text(l)})};if(state.filter.tags.isNotEmpty()||state.filter.locations.isNotEmpty())item{AssistChip(vm::clearFilters,{Text("清除筛选")},leadingIcon={Icon(Icons.Default.Close,null)})}}}}
 
-    Column(modifier.fillMaxSize().padding(horizontal = 16.dp)) {
-        Row(
-            Modifier.fillMaxWidth().padding(top = 14.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = state.filter.query,
-                onValueChange = viewModel::setQuery,
-                modifier = Modifier.weight(1f),
-                placeholder = { Text("搜索食品名称") },
-                leadingIcon = { Icon(Icons.Default.Search, null) },
-                trailingIcon = {
-                    if (state.filter.query.isNotEmpty()) IconButton(onClick = { viewModel.setQuery("") }) {
-                        Icon(Icons.Default.Close, "清除搜索")
-                    }
-                },
-                singleLine = true,
-                shape = RoundedCornerShape(18.dp),
-            )
-            Spacer(Modifier.width(8.dp))
-            FilledTonalIconButton(onClick = { filterOpen = true }, modifier = Modifier.size(52.dp)) {
-                BadgedBox(badge = {
-                    if (state.filter.types.isNotEmpty() || state.filter.locations.isNotEmpty() || !state.filter.ascending) Badge()
-                }) { Icon(Icons.Default.Tune, "筛选") }
-            }
-        }
+@Composable private fun ExpiryScreen(state:UiState,vm:MainViewModel,modifier:Modifier){Column(modifier.fillMaxSize().padding(horizontal=16.dp)){SearchAndFilters(state,vm,true);if(state.activeFoods.isEmpty())EmptyState(if(state.filter.query.isBlank())"还没有未到期食品" else "没有匹配的食品",vm::openNew)else LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)){items(state.activeFoods,key={it.uuid}){FoodSwipeCard(it,false,vm)}}}}
 
-        if (!state.showExpired && state.expiredFoods.isNotEmpty()) {
-            Text(
-                "↓ 继续下拉可查看 ${state.expiredFoods.size} 个已过期食品",
-                modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                style = MaterialTheme.typography.labelMedium,
-                color = MaterialTheme.colorScheme.secondary,
-            )
-        }
+@Composable private fun ArchiveScreen(state:UiState,vm:MainViewModel,modifier:Modifier){var delete by remember{mutableStateOf<FoodItem?>(null)};Column(modifier.fillMaxSize().padding(horizontal=16.dp)){SearchAndFilters(state,vm,false);LazyColumn(verticalArrangement=Arrangement.spacedBy(10.dp),contentPadding=PaddingValues(bottom=24.dp)){item{Text("已过期 ${state.expiredFoods.size}",fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.error)};if(state.expiredFoods.isEmpty())item{Text("暂无过期食品",color=MaterialTheme.colorScheme.secondary)};items(state.expiredFoods,key={"e-${it.uuid}"}){FoodSwipeCard(it,false,vm,onDelete={delete=it})};item{HorizontalDivider(Modifier.padding(vertical=8.dp));Text("已吃完 ${state.consumedFoods.size}",fontWeight=FontWeight.Bold)};if(state.consumedFoods.isEmpty())item{Text("暂无已吃完食品",color=MaterialTheme.colorScheme.secondary)};items(state.consumedFoods,key={"c-${it.uuid}"}){item->FoodCard(item,true,vm,onDelete={delete=item})}}};delete?.let{i->AlertDialog({delete=null},title={Text("永久删除 ${i.name}？")},text={Text("删除后无法恢复。")},confirmButton={TextButton({vm.delete(i);delete=null}){Text("删除",color=MaterialTheme.colorScheme.error)}},dismissButton={TextButton({delete=null}){Text("取消")}})}}
 
-        LazyColumn(
-            state = listState,
-            modifier = Modifier.fillMaxSize().nestedScroll(connection),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-            contentPadding = PaddingValues(bottom = 24.dp),
-        ) {
-            if (state.showExpired && state.expiredFoods.isNotEmpty()) {
-                item {
-                    Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                        Text("已过期", fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.error, modifier = Modifier.weight(1f))
-                        TextButton(onClick = viewModel::hideExpired) { Text("收起") }
-                    }
-                }
-                items(state.expiredFoods, key = { "expired-${it.id}" }) { item ->
-                    FoodCard(item, onEdit = { viewModel.edit(item) }, onConsume = { viewModel.consume(item) }, onDelete = { deleteTarget = item })
-                }
-                item { HorizontalDivider(Modifier.padding(vertical = 8.dp)) }
-                item { Text("即将到期", fontWeight = FontWeight.Bold) }
-            }
-            if (state.activeFoods.isEmpty()) {
-                item {
-                    EmptyState(if (state.filter.query.isBlank()) "还没有食品记录" else "没有找到匹配的食品")
-                }
-            } else {
-                items(state.activeFoods, key = { "active-${it.id}" }) { item ->
-                    FoodCard(item, onEdit = { viewModel.edit(item) }, onConsume = { viewModel.consume(item) }, onDelete = { deleteTarget = item })
-                }
-            }
-        }
-    }
+@Composable private fun FoodSwipeCard(item:FoodItem,consumed:Boolean,vm:MainViewModel,onDelete:(()->Unit)?=null){val dismiss=rememberSwipeToDismissBoxState();SwipeToDismissBox(dismiss,backgroundContent={Row(Modifier.fillMaxSize().background(MaterialTheme.colorScheme.primaryContainer,RoundedCornerShape(20.dp)).padding(horizontal=18.dp),horizontalArrangement=Arrangement.End,verticalAlignment=Alignment.CenterVertically){TextButton({vm.edit(item)}){Text("编辑")};TextButton({vm.consume(item)}){Text("已吃完")}}},enableDismissFromStartToEnd=false){FoodCard(item,consumed,vm,onDelete)}}
 
-    if (filterOpen) FilterSheet(state, viewModel, onDismiss = { filterOpen = false })
-    deleteTarget?.let { item ->
-        AlertDialog(
-            onDismissRequest = { deleteTarget = null },
-            icon = { Icon(Icons.Default.DeleteOutline, null) },
-            title = { Text("删除 ${item.name}？") },
-            text = { Text("删除后无法恢复。") },
-            confirmButton = { TextButton(onClick = { viewModel.delete(item); deleteTarget = null }) { Text("删除", color = MaterialTheme.colorScheme.error) } },
-            dismissButton = { TextButton(onClick = { deleteTarget = null }) { Text("取消") } },
-        )
-    }
+@Composable private fun FoodCard(item:FoodItem,consumed:Boolean,vm:MainViewModel,onDelete:(()->Unit)?=null){var quantityDialog by remember{mutableStateOf(false)};var confirmZero by remember{mutableStateOf(false)};val change:(String)->Unit={raw->val n=runCatching{BigDecimal(raw)}.getOrNull();if(n!=null&&n<=BigDecimal.ZERO)confirmZero=true else vm.changeQuantity(item,raw)};val urgency=FoodDates.urgency(item.expiryDate);val bg=when{consumed->Color(0xFFE5E7EB);urgency==Urgency.EXPIRED->Color(0xFFFEE2E2);urgency==Urgency.WEEK->Color(0xFFFFEDD5);urgency==Urgency.MONTH->Color(0xFFFEF9C3);else->MaterialTheme.colorScheme.surface};Card(shape=RoundedCornerShape(20.dp),colors=CardDefaults.cardColors(bg),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(.25f))){Row(Modifier.fillMaxWidth().padding(14.dp),verticalAlignment=Alignment.CenterVertically){PhotoThumb(item.photoPath);Spacer(Modifier.width(10.dp));Column(Modifier.weight(1f)){Text(item.name,fontWeight=FontWeight.Bold);listOfNotNull(item.tag,item.location).takeIf{it.isNotEmpty()}?.let{Text(it.joinToString(" · "),style=MaterialTheme.typography.bodySmall)};Text(if(consumed)"已吃完" else "到期日 ${item.expiryDate}",color=if(urgency==Urgency.EXPIRED&&!consumed)MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface)};if(consumed){IconButton({vm.restore(item)}){Icon(Icons.Default.Restore,"恢复")};onDelete?.let{IconButton(it){Icon(Icons.Default.DeleteOutline,"删除")}}}else QuantityControl(item,change,{quantityDialog=true})}};if(quantityDialog)QuantityDialog(item,{quantityDialog=false}){change(it);quantityDialog=false};if(confirmZero)AlertDialog({confirmZero=false},title={Text("标记为已吃完？")},text={Text("数量降为 0 后，${item.name} 将移动到已吃完部分。")},confirmButton={TextButton({vm.consume(item);confirmZero=false}){Text("确认")}},dismissButton={TextButton({confirmZero=false}){Text("取消")}})}
+
+@Composable private fun QuantityControl(item:FoodItem,onChange:(String)->Unit,onExact:()->Unit){val q=item.quantity?.let{runCatching{BigDecimal(it)}.getOrNull()};Row(verticalAlignment=Alignment.CenterVertically){IconButton({q?.subtract(BigDecimal.ONE)?.let{onChange(it.toPlainString())}},enabled=q!=null){Icon(Icons.Default.Remove,null)};TextButton(onExact){Text((item.quantity?:"—")+(item.quantityUnit?.let{" $it"}?:""))};IconButton({onChange((q?:BigDecimal.ZERO).add(BigDecimal.ONE).toPlainString())}){Icon(Icons.Default.Add,null)}}}
+@Composable private fun QuantityDialog(item:FoodItem,onDismiss:()->Unit,onSave:(String)->Unit){var value by remember{mutableStateOf(item.quantity.orEmpty())};AlertDialog(onDismiss,title={Text("修改 ${item.name} 的数量")},text={OutlinedTextField(value,{value=it.filter{c->c.isDigit()||c=='.'}},label={Text("数量")},keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal),suffix={Text(item.quantityUnit.orEmpty())})},confirmButton={TextButton({onSave(value)}){Text("保存")}},dismissButton={TextButton(onDismiss){Text("取消")}})}
+@Composable private fun EmptyState(text:String,onAdd:()->Unit){Column(Modifier.fillMaxWidth().padding(top=72.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(Icons.Default.Inventory2,null,Modifier.size(56.dp),tint=MaterialTheme.colorScheme.primary.copy(.5f));Text(text,color=MaterialTheme.colorScheme.secondary);Button(onAdd,Modifier.padding(top=14.dp)){Icon(Icons.Default.Add,null);Text(" 添加食品")}}}
+
+@Composable private fun FoodFormScreen(state:UiState,vm:MainViewModel,modifier:Modifier){val f=state.form;val context=LocalContext.current;val gallery=rememberLauncherForActivityResult(ActivityResultContracts.GetContent(),vm::setPhoto);var cameraUri by remember{mutableStateOf<Uri?>(null)};val camera=rememberLauncherForActivityResult(ActivityResultContracts.TakePicture()){ok->if(ok)vm.setPhoto(cameraUri)};fun launchCamera(){val file=File(context.cacheDir,"camera-${System.currentTimeMillis()}.jpg");val uri=FileProvider.getUriForFile(context,"${context.packageName}.files",file);cameraUri=uri;camera.launch(uri)};Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),verticalArrangement=Arrangement.spacedBy(16.dp)){
+    FormSection("基本信息",Icons.Default.Restaurant){Field(f.name,{v->vm.updateForm{it.copy(name=v)}},"名称 *");Spacer(Modifier.height(10.dp));EditableChoice("标签（可选）",f.tag,state.tags){v->vm.updateForm{it.copy(tag=v)}};Spacer(Modifier.height(10.dp));Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Field(f.quantity,{v->vm.updateForm{it.copy(quantity=v.filter{c->c.isDigit()||c=='.'})}},"数量（可选）",Modifier.weight(1f),KeyboardType.Decimal);EditableChoice("单位",f.quantityUnit,DefaultQuantityUnits,Modifier.width(120.dp)){v->vm.updateForm{it.copy(quantityUnit=v)}}}}
+    FormSection("照片（可选）",Icons.Default.PhotoCamera){f.photoPath?.let{PhotoPreview(it)};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilledTonalButton(::launchCamera){Icon(Icons.Default.PhotoCamera,null);Text(" 拍照")};FilledTonalButton({gallery.launch("image/*")}){Icon(Icons.Default.PhotoLibrary,null);Text(" 相册")};if(f.photoPath!=null)TextButton(vm::removePhoto){Text("删除照片")}}}
+    FormSection("日期与保质期",Icons.Default.CalendarMonth){Text("填写任意两项，第三项自动计算",style=MaterialTheme.typography.bodySmall);DateInput("生产日期",f.productionDate,f.derivedField==DateField.PRODUCTION,{showDatePicker(context,it,vm::setProduction)}){vm.clearDateField(DateField.PRODUCTION)};Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){Field(f.shelfLifeValue,vm::setShelfLife,"保质期",Modifier.weight(1f),KeyboardType.Number);EditableChoice("单位",f.shelfLifeUnit.label,ShelfLifeUnit.entries.map{it.label},Modifier.width(110.dp)){v->vm.setShelfLifeUnit(ShelfLifeUnit.entries.first{it.label==v})}};DateInput("到期日",f.expiryDate,f.derivedField==DateField.EXPIRY,{showDatePicker(context,it,vm::setExpiry)}){vm.clearDateField(DateField.EXPIRY)}}
+    FormSection("存放位置",Icons.Default.Place){EditableChoice("位置（可选）",f.location,state.locations){v->vm.updateForm{it.copy(location=v)}}}
+    FormSection("提醒设置",Icons.Default.NotificationsActive){Row(verticalAlignment=Alignment.CenterVertically){Text("统一提醒时间",Modifier.weight(1f));FilledTonalButton({TimePickerDialog(context,{_,h,m->vm.setReminderTime(ReminderTime(h,m))},state.reminderTime.hour,state.reminderTime.minute,true).show()}){Text("%02d:%02d".format(state.reminderTime.hour,state.reminderTime.minute))}};ReminderSwitch("到期当天",f.remindDay){v->vm.updateForm{it.copy(remindDay=v)}};ReminderSwitch("提前一周",f.remindWeek){v->vm.updateForm{it.copy(remindWeek=v)}};ReminderSwitch("提前一个月",f.remindMonth){v->vm.updateForm{it.copy(remindMonth=v)}};ReminderSwitch("提前两个月",f.remindTwoMonths){v->vm.updateForm{it.copy(remindTwoMonths=v)}};ReminderSwitch("提前三个月",f.remindThreeMonths){v->vm.updateForm{it.copy(remindThreeMonths=v)}}}
+    f.error?.let{Text(it,color=MaterialTheme.colorScheme.error)};Button(vm::save,Modifier.fillMaxWidth().height(54.dp)){Icon(Icons.Default.Save,null);Text(if(f.editingId==0L)" 保存食品" else " 保存修改")};if(f.editingId!=0L)OutlinedButton({val item=state.foods.firstOrNull{it.id==f.editingId};if(item!=null)vm.delete(item);vm.closeForm()},Modifier.fillMaxWidth()){Text("永久删除",color=MaterialTheme.colorScheme.error)}}
 }
 
-@Composable
-private fun FoodCard(item: FoodItem, onEdit: () -> Unit, onConsume: () -> Unit, onDelete: () -> Unit) {
-    var menu by remember { mutableStateOf(false) }
-    val urgency = FoodDates.urgency(item.expiryDate)
-    val container = when (urgency) {
-        Urgency.EXPIRED -> Color(0xFFFEE2E2)
-        Urgency.WEEK -> Color(0xFFFFEDD5)
-        Urgency.MONTH -> Color(0xFFFEF9C3)
-        Urgency.NORMAL -> MaterialTheme.colorScheme.surface
-    }
-    val accent = when (urgency) {
-        Urgency.EXPIRED -> Color(0xFFDC2626)
-        Urgency.WEEK -> Color(0xFFF59E0B)
-        Urgency.MONTH -> Color(0xFFEAB308)
-        Urgency.NORMAL -> MaterialTheme.colorScheme.primary
-    }
-    Card(
-        onClick = onEdit,
-        shape = RoundedCornerShape(20.dp),
-        colors = CardDefaults.cardColors(containerColor = container),
-        border = BorderStroke(1.dp, accent.copy(alpha = .28f)),
-    ) {
-        Row(Modifier.fillMaxWidth().padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-            Box(Modifier.width(5.dp).height(58.dp).background(accent, RoundedCornerShape(8.dp)))
-            Spacer(Modifier.width(13.dp))
-            Column(Modifier.weight(1f)) {
-                Text(item.name, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-                Spacer(Modifier.height(4.dp))
-                val tags = listOfNotNull(item.type?.label, item.location?.label).joinToString(" · ")
-                if (tags.isNotBlank()) Text(tags, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                Text(
-                    if (urgency == Urgency.EXPIRED) "食品已过期 · ${item.expiryDate}" else "到期日 ${item.expiryDate}",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = if (urgency == Urgency.EXPIRED) accent else MaterialTheme.colorScheme.onSurface,
-                    fontWeight = if (urgency == Urgency.EXPIRED) FontWeight.Bold else FontWeight.Normal,
-                )
-            }
-            Box {
-                IconButton(onClick = { menu = true }) { Icon(Icons.Default.MoreVert, "更多") }
-                DropdownMenu(expanded = menu, onDismissRequest = { menu = false }) {
-                    DropdownMenuItem(text = { Text("编辑") }, leadingIcon = { Icon(Icons.Default.Edit, null) }, onClick = { menu = false; onEdit() })
-                    DropdownMenuItem(text = { Text("已吃完") }, leadingIcon = { Icon(Icons.Default.CheckCircle, null) }, onClick = { menu = false; onConsume() })
-                    DropdownMenuItem(text = { Text("删除") }, leadingIcon = { Icon(Icons.Default.DeleteOutline, null) }, onClick = { menu = false; onDelete() })
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun EmptyState(text: String) {
-    Column(
-        Modifier.fillMaxWidth().padding(top = 72.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-    ) {
-        Icon(Icons.Default.Inventory2, null, modifier = Modifier.size(56.dp), tint = MaterialTheme.colorScheme.primary.copy(alpha = .5f))
-        Spacer(Modifier.height(12.dp))
-        Text(text, color = MaterialTheme.colorScheme.secondary)
-        Text("切换到“输入”添加食品", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-    }
-}
-
-@Composable
-private fun FilterSheet(state: UiState, viewModel: MainViewModel, onDismiss: () -> Unit) {
-    ModalBottomSheet(onDismissRequest = onDismiss) {
-        Column(Modifier.fillMaxWidth().padding(horizontal = 20.dp).padding(bottom = 28.dp)) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("排序与筛选", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = viewModel::clearFilters) { Text("重置") }
-            }
-            Text("到期日排序", fontWeight = FontWeight.SemiBold)
-            Row {
-                FilterChip(state.filter.ascending, { viewModel.setAscending(true) }, { Text("由近到远") }, leadingIcon = if (state.filter.ascending) {{ Icon(Icons.Default.Check, null) }} else null)
-                Spacer(Modifier.width(8.dp))
-                FilterChip(!state.filter.ascending, { viewModel.setAscending(false) }, { Text("由远到近") }, leadingIcon = if (!state.filter.ascending) {{ Icon(Icons.Default.Check, null) }} else null)
-            }
-            Spacer(Modifier.height(14.dp))
-            Text("类型", fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FoodType.entries.forEach { type -> FilterChip(type in state.filter.types, { viewModel.toggleType(type) }, { Text(type.label) }) }
-            }
-            Spacer(Modifier.height(14.dp))
-            Text("位置", fontWeight = FontWeight.SemiBold)
-            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                FoodLocation.entries.forEach { location -> FilterChip(location in state.filter.locations, { viewModel.toggleLocation(location) }, { Text(location.label) }) }
-            }
-            Button(onClick = onDismiss, modifier = Modifier.fillMaxWidth().padding(top = 18.dp), shape = RoundedCornerShape(16.dp)) { Text("完成") }
-        }
-    }
-}
-
-@Composable
-private fun FoodFormScreen(state: UiState, viewModel: MainViewModel, modifier: Modifier) {
-    val form = state.form
-    val context = LocalContext.current
-    Column(
-        modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(18.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp),
-    ) {
-        if (form.editingId != 0L) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Text("编辑食品", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                TextButton(onClick = viewModel::resetForm) { Text("取消编辑") }
-            }
-        }
-        FormSection("基本信息", Icons.Default.Restaurant) {
-            OutlinedTextField(
-                value = form.name,
-                onValueChange = { value -> viewModel.updateForm { it.copy(name = value) } },
-                modifier = Modifier.fillMaxWidth(),
-                label = { Text("名称 *") },
-                placeholder = { Text("例如：牛奶") },
-                singleLine = true,
-                shape = RoundedCornerShape(14.dp),
-            )
-            Spacer(Modifier.height(12.dp))
-            EnumDropdown(
-                label = "类型（可选）",
-                selected = form.type?.label,
-                options = FoodType.entries.map { it.label },
-                onSelect = { label -> viewModel.updateForm { it.copy(type = FoodType.entries.firstOrNull { type -> type.label == label }) } },
-                onClear = { viewModel.updateForm { it.copy(type = null) } },
-            )
-        }
-
-        FormSection("日期与保质期", Icons.Default.CalendarMonth) {
-            Text("填写任意两项，第三项会自动计算", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-            Spacer(Modifier.height(10.dp))
-            DateInput(
-                label = "生产日期",
-                value = form.productionDate,
-                derived = form.derivedField == DateField.PRODUCTION,
-                onPick = { initial -> showDatePicker(context, initial, viewModel::setProduction) },
-                onClear = { viewModel.clearDateField(DateField.PRODUCTION) },
-            )
-            Spacer(Modifier.height(10.dp))
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedTextField(
-                    value = form.shelfLifeValue,
-                    onValueChange = viewModel::setShelfLife,
-                    modifier = Modifier.weight(1f),
-                    label = { Text(if (form.derivedField == DateField.SHELF_LIFE) "保质期（自动）" else "保质期") },
-                    enabled = form.derivedField != DateField.SHELF_LIFE,
-                    singleLine = true,
-                    trailingIcon = {
-                        if (form.shelfLifeValue.isNotEmpty()) IconButton(onClick = { viewModel.clearDateField(DateField.SHELF_LIFE) }) {
-                            Icon(Icons.Default.Close, "清除")
-                        }
-                    },
-                    shape = RoundedCornerShape(14.dp),
-                )
-                EnumDropdown(
-                    label = "单位",
-                    selected = form.shelfLifeUnit.label,
-                    options = ShelfLifeUnit.entries.map { it.label },
-                    modifier = Modifier.width(112.dp),
-                    enabled = form.derivedField != DateField.SHELF_LIFE,
-                    onSelect = { label -> viewModel.setShelfLifeUnit(ShelfLifeUnit.entries.first { it.label == label }) },
-                )
-            }
-            Spacer(Modifier.height(10.dp))
-            DateInput(
-                label = "到期日",
-                value = form.expiryDate,
-                derived = form.derivedField == DateField.EXPIRY,
-                onPick = { initial -> showDatePicker(context, initial, viewModel::setExpiry) },
-                onClear = { viewModel.clearDateField(DateField.EXPIRY) },
-            )
-        }
-
-        FormSection("存放位置", Icons.Default.Place) {
-            EnumDropdown(
-                label = "位置（可选）",
-                selected = form.location?.label,
-                options = FoodLocation.entries.map { it.label },
-                onSelect = { label -> viewModel.updateForm { it.copy(location = FoodLocation.entries.firstOrNull { location -> location.label == label }) } },
-                onClear = { viewModel.updateForm { it.copy(location = null) } },
-            )
-        }
-
-        FormSection("提醒设置", Icons.Default.NotificationsActive) {
-            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text("统一提醒时间", fontWeight = FontWeight.SemiBold)
-                    Text("系统省电策略可能造成少量延迟", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.secondary)
-                }
-                FilledTonalButton(onClick = {
-                    TimePickerDialog(
-                        context,
-                        { _, hour, minute -> viewModel.setReminderTime(ReminderTime(hour, minute)) },
-                        state.reminderTime.hour,
-                        state.reminderTime.minute,
-                        true,
-                    ).show()
-                }) { Text("%02d:%02d".format(state.reminderTime.hour, state.reminderTime.minute)) }
-            }
-            HorizontalDivider(Modifier.padding(vertical = 8.dp))
-            ReminderSwitch("到期当天提醒", form.remindDay) { checked -> viewModel.updateForm { it.copy(remindDay = checked) } }
-            ReminderSwitch("提前一周提醒", form.remindWeek) { checked -> viewModel.updateForm { it.copy(remindWeek = checked) } }
-            ReminderSwitch("提前一个月提醒", form.remindMonth) { checked -> viewModel.updateForm { it.copy(remindMonth = checked) } }
-            ReminderSwitch("提前两个月提醒", form.remindTwoMonths) { checked -> viewModel.updateForm { it.copy(remindTwoMonths = checked) } }
-            ReminderSwitch("提前三个月提醒", form.remindThreeMonths) { checked -> viewModel.updateForm { it.copy(remindThreeMonths = checked) } }
-        }
-
-        form.error?.let {
-            Row(
-                Modifier.fillMaxWidth().background(MaterialTheme.colorScheme.errorContainer, RoundedCornerShape(12.dp)).padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Icon(Icons.Default.ErrorOutline, null, tint = MaterialTheme.colorScheme.error)
-                Spacer(Modifier.width(8.dp))
-                Text(it, color = MaterialTheme.colorScheme.onErrorContainer)
-            }
-        }
-
-        Button(
-            onClick = viewModel::save,
-            modifier = Modifier.fillMaxWidth().height(56.dp),
-            shape = RoundedCornerShape(18.dp),
-        ) {
-            Icon(Icons.Default.Save, null)
-            Spacer(Modifier.width(8.dp))
-            Text(if (form.editingId == 0L) "保存食品" else "保存修改", fontWeight = FontWeight.Bold)
-        }
-        Spacer(Modifier.height(16.dp))
-    }
-}
-
-@Composable
-private fun FormSection(title: String, icon: androidx.compose.ui.graphics.vector.ImageVector, content: @Composable ColumnScope.() -> Unit) {
-    Card(
-        shape = RoundedCornerShape(22.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = .35f)),
-    ) {
-        Column(Modifier.fillMaxWidth().padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(icon, null, tint = MaterialTheme.colorScheme.primary)
-                Spacer(Modifier.width(8.dp))
-                Text(title, style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
-            }
-            Spacer(Modifier.height(14.dp))
-            content()
-        }
-    }
-}
-
-@Composable
-private fun DateInput(label: String, value: LocalDate?, derived: Boolean, onPick: (LocalDate?) -> Unit, onClear: () -> Unit) {
-    Box(Modifier.fillMaxWidth()) {
-        OutlinedTextField(
-            value = value?.format(DateTimeFormatter.ISO_LOCAL_DATE).orEmpty(),
-            onValueChange = {},
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text(if (derived) "$label（自动）" else label) },
-            placeholder = { Text("请选择日期") },
-            readOnly = true,
-            enabled = !derived,
-            trailingIcon = {
-                Row {
-                    if (value != null) IconButton(onClick = onClear) { Icon(Icons.Default.Close, "清除") }
-                    if (!derived) IconButton(onClick = { onPick(value) }) {
-                        Icon(Icons.Default.CalendarMonth, "选择日期")
-                    }
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-        )
-        if (!derived) {
-            Box(
-                Modifier
-                    .matchParentSize()
-                    .padding(end = if (value == null) 48.dp else 96.dp)
-                    .semantics {
-                        contentDescription = "$label 日期选择器"
-                        role = Role.Button
-                    }
-                    .clickable { onPick(value) },
-            )
-        }
-    }
-}
-
-@Composable
-private fun EnumDropdown(
-    label: String,
-    selected: String?,
-    options: List<String>,
-    modifier: Modifier = Modifier.fillMaxWidth(),
-    enabled: Boolean = true,
-    onSelect: (String) -> Unit,
-    onClear: (() -> Unit)? = null,
-) {
-    var expanded by remember { mutableStateOf(false) }
-    ExposedDropdownMenuBox(expanded = expanded, onExpandedChange = { if (enabled) expanded = it }, modifier = modifier) {
-        OutlinedTextField(
-            value = selected.orEmpty(),
-            onValueChange = {},
-            modifier = Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth(),
-            readOnly = true,
-            enabled = enabled,
-            label = { Text(label) },
-            trailingIcon = {
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (selected != null && onClear != null) IconButton(onClick = onClear) { Icon(Icons.Default.Close, "清除") }
-                    ExposedDropdownMenuDefaults.TrailingIcon(expanded)
-                }
-            },
-            shape = RoundedCornerShape(14.dp),
-        )
-        ExposedDropdownMenu(expanded = expanded, onDismissRequest = { expanded = false }) {
-            options.forEach { option -> DropdownMenuItem(text = { Text(option) }, onClick = { onSelect(option); expanded = false }) }
-        }
-    }
-}
-
-@Composable
-private fun ReminderSwitch(label: String, checked: Boolean, onChecked: (Boolean) -> Unit) {
-    Row(
-        Modifier.fillMaxWidth().clickable { onChecked(!checked) }.padding(vertical = 3.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(label, modifier = Modifier.weight(1f))
-        Switch(checked = checked, onCheckedChange = onChecked)
-    }
-}
-
-private fun showDatePicker(context: android.content.Context, initial: LocalDate?, onDate: (LocalDate) -> Unit) {
-    val date = initial ?: LocalDate.now()
-    DatePickerDialog(
-        context,
-        { _, year, month, day -> onDate(LocalDate.of(year, month + 1, day)) },
-        date.year,
-        date.monthValue - 1,
-        date.dayOfMonth,
-    ).show()
-}
+@Composable private fun FormSection(title:String,icon:ImageVector,content:@Composable ColumnScope.()->Unit){Card(shape=RoundedCornerShape(20.dp),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(.3f))){Column(Modifier.fillMaxWidth().padding(16.dp)){Row{Icon(icon,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(8.dp));Text(title,fontWeight=FontWeight.Bold)};Spacer(Modifier.height(12.dp));content()}}}
+@Composable private fun Field(value:String,onValue:(String)->Unit,label:String,modifier:Modifier=Modifier.fillMaxWidth(),keyboard:KeyboardType=KeyboardType.Text){OutlinedTextField(value,onValue,modifier,label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=keyboard),shape=RoundedCornerShape(14.dp))}
+@Composable private fun EditableChoice(label:String,value:String,options:List<String>,modifier:Modifier=Modifier.fillMaxWidth(),onValue:(String)->Unit){var open by remember{mutableStateOf(false)};ExposedDropdownMenuBox(open,{open=it},modifier){OutlinedTextField(value,onValue,Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable).fillMaxWidth(),label={Text(label)},singleLine=true,trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(open)});ExposedDropdownMenu(open,{open=false}){options.filter{it.contains(value,true)||value.isBlank()}.forEach{o->DropdownMenuItem({Text(o)},{onValue(o);open=false})}}}}
+@Composable private fun DateInput(label:String,value:LocalDate?,derived:Boolean,onPick:(LocalDate?)->Unit,onClear:()->Unit){OutlinedTextField(value?.toString().orEmpty(),{},Modifier.fillMaxWidth().padding(top=8.dp),label={Text(if(derived)"$label（自动）" else label)},readOnly=true,enabled=!derived,trailingIcon={Row{if(value!=null)IconButton(onClear){Icon(Icons.Default.Close,"清除")};if(!derived)IconButton({onPick(value)}){Icon(Icons.Default.CalendarMonth,"选择日期")}}})}
+@Composable private fun ReminderSwitch(label:String,checked:Boolean,onChecked:(Boolean)->Unit){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Switch(checked,onChecked)}}
+@Composable private fun PhotoThumb(path:String?){val bitmap=remember(path){path?.let{android.graphics.BitmapFactory.decodeFile(it)?.asImageBitmap()}};if(bitmap!=null)Image(bitmap,null,Modifier.size(58.dp),contentScale=ContentScale.Crop)else Box(Modifier.size(5.dp).height(58.dp).background(MaterialTheme.colorScheme.primary,RoundedCornerShape(8.dp)))}
+@Composable private fun PhotoPreview(path:String){val bitmap=remember(path){android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()};if(bitmap!=null)Image(bitmap,null,Modifier.fillMaxWidth().height(180.dp),contentScale=ContentScale.Crop)}
+private fun showDatePicker(context:android.content.Context,initial:LocalDate?,onDate:(LocalDate)->Unit){val d=initial?:LocalDate.now();DatePickerDialog(context,{_,y,m,day->onDate(LocalDate.of(y,m+1,day))},d.year,d.monthValue-1,d.dayOfMonth).show()}

@@ -7,7 +7,7 @@ import com.royorange.foodpiration.notifications.ReminderScheduler
 
 class FoodpirationApplication : Application() {
     val database by lazy { AppDatabase.create(this) }
-    val repository by lazy { FoodRepository(database.foodDao(), database.reminderDeliveryDao()) }
+    val repository by lazy { FoodRepository(database) }
 
     override fun onCreate() {
         super.onCreate()

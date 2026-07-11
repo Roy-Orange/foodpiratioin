@@ -2,32 +2,34 @@ package com.royorange.foodpiration.data
 
 import android.content.Context
 import androidx.room.*
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
+import java.util.UUID
 
-enum class FoodType(val label: String) {
-    SNACK("零食"), DRINK("饮料"), DESSERT("甜品"), FRUIT("水果"),
-    VEGETABLE("蔬菜"), MEAT("肉类"), FROZEN("冻货"), NOODLES("粉面")
-}
-
-enum class FoodLocation(val label: String) {
-    FRIDGE("冰箱"), OUTSIDE("外面"), CABINET("柜子"), OTHER("其他")
-}
+val DefaultFoodTags = listOf("零食", "饮料", "甜品", "水果", "蔬菜", "肉类", "冻货", "粉面")
+val DefaultFoodLocations = listOf("冰箱", "外面", "柜子", "其他")
+val DefaultQuantityUnits = listOf("个", "盒", "袋", "瓶", "罐", "kg", "g", "L", "ml")
 
 enum class ShelfLifeUnit(val label: String) { DAYS("天"), MONTHS("月"), YEARS("年") }
 enum class FoodStatus { ACTIVE, CONSUMED }
 enum class ReminderStage { DAY, WEEK, MONTH, TWO_MONTHS, THREE_MONTHS }
 
-@Entity(tableName = "foods", indices = [Index("expiryDate"), Index("status")])
+@Entity(tableName = "foods", indices = [Index("uuid", unique = true), Index("expiryDate"), Index("status")])
 data class FoodItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    @ColumnInfo(defaultValue = "''") val uuid: String = UUID.randomUUID().toString(),
     val name: String,
-    val type: FoodType? = null,
+    @ColumnInfo(name = "type") val tag: String? = null,
     val productionDate: LocalDate? = null,
     val shelfLifeValue: Int? = null,
     val shelfLifeUnit: ShelfLifeUnit? = null,
     val expiryDate: LocalDate,
-    val location: FoodLocation? = null,
+    val location: String? = null,
+    val quantity: String? = null,
+    val quantityUnit: String? = null,
+    val photoPath: String? = null,
     val remindDay: Boolean = true,
     val remindWeek: Boolean = true,
     val remindMonth: Boolean = false,
@@ -42,27 +44,14 @@ data class FoodItem(
 @Entity(
     tableName = "reminder_deliveries",
     primaryKeys = ["foodId", "stage"],
-    foreignKeys = [ForeignKey(
-        entity = FoodItem::class,
-        parentColumns = ["id"],
-        childColumns = ["foodId"],
-        onDelete = ForeignKey.CASCADE,
-    )],
+    foreignKeys = [ForeignKey(entity = FoodItem::class, parentColumns = ["id"], childColumns = ["foodId"], onDelete = ForeignKey.CASCADE)],
     indices = [Index("foodId")],
 )
-data class ReminderDelivery(
-    val foodId: Long,
-    val stage: ReminderStage,
-    val deliveredAt: Long = System.currentTimeMillis(),
-)
+data class ReminderDelivery(val foodId: Long, val stage: ReminderStage, val deliveredAt: Long = System.currentTimeMillis())
 
 class DbConverters {
     @TypeConverter fun dateToString(value: LocalDate?): String? = value?.toString()
     @TypeConverter fun stringToDate(value: String?): LocalDate? = value?.let(LocalDate::parse)
-    @TypeConverter fun typeToString(value: FoodType?): String? = value?.name
-    @TypeConverter fun stringToType(value: String?): FoodType? = value?.let(FoodType::valueOf)
-    @TypeConverter fun locationToString(value: FoodLocation?): String? = value?.name
-    @TypeConverter fun stringToLocation(value: String?): FoodLocation? = value?.let(FoodLocation::valueOf)
     @TypeConverter fun unitToString(value: ShelfLifeUnit?): String? = value?.name
     @TypeConverter fun stringToUnit(value: String?): ShelfLifeUnit? = value?.let(ShelfLifeUnit::valueOf)
     @TypeConverter fun statusToString(value: FoodStatus): String = value.name
@@ -73,46 +62,50 @@ class DbConverters {
 
 @Dao
 interface FoodDao {
-    @Query("SELECT * FROM foods WHERE status = 'ACTIVE'")
-    fun observeActive(): Flow<List<FoodItem>>
-
-    @Query("SELECT * FROM foods WHERE status = 'ACTIVE'")
-    suspend fun getActive(): List<FoodItem>
-
-    @Query("SELECT * FROM foods WHERE id = :id LIMIT 1")
-    suspend fun getById(id: Long): FoodItem?
-
+    @Query("SELECT * FROM foods") fun observeAll(): Flow<List<FoodItem>>
+    @Query("SELECT * FROM foods WHERE status = 'ACTIVE'") suspend fun getActive(): List<FoodItem>
+    @Query("SELECT * FROM foods") suspend fun getAll(): List<FoodItem>
+    @Query("SELECT * FROM foods WHERE id = :id LIMIT 1") suspend fun getById(id: Long): FoodItem?
+    @Query("SELECT * FROM foods WHERE uuid = :uuid LIMIT 1") suspend fun getByUuid(uuid: String): FoodItem?
     @Insert suspend fun insert(item: FoodItem): Long
+    @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(items: List<FoodItem>)
     @Update suspend fun update(item: FoodItem)
     @Delete suspend fun delete(item: FoodItem)
-
-    @Query("UPDATE foods SET status = 'CONSUMED', consumedAt = :now, updatedAt = :now WHERE id = :id")
-    suspend fun markConsumed(id: Long, now: Long = System.currentTimeMillis())
+    @Query("DELETE FROM foods") suspend fun deleteAll()
+    @Query("UPDATE foods SET status = 'CONSUMED', quantity = '0', consumedAt = :now, updatedAt = :now WHERE id = :id") suspend fun markConsumed(id: Long, now: Long = System.currentTimeMillis())
+    @Query("UPDATE foods SET status = 'ACTIVE', consumedAt = NULL, quantity = CASE WHEN quantity = '0' THEN NULL ELSE quantity END, updatedAt = :now WHERE id = :id") suspend fun restore(id: Long, now: Long = System.currentTimeMillis())
 }
 
 @Dao
 interface ReminderDeliveryDao {
-    @Query("SELECT * FROM reminder_deliveries WHERE foodId = :foodId")
-    suspend fun forFood(foodId: Long): List<ReminderDelivery>
-
-    @Insert(onConflict = OnConflictStrategy.IGNORE)
-    suspend fun insertAll(deliveries: List<ReminderDelivery>)
-
-    @Query("DELETE FROM reminder_deliveries WHERE foodId = :foodId")
-    suspend fun clearForFood(foodId: Long)
+    @Query("SELECT * FROM reminder_deliveries WHERE foodId = :foodId") suspend fun forFood(foodId: Long): List<ReminderDelivery>
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAll(deliveries: List<ReminderDelivery>)
+    @Query("DELETE FROM reminder_deliveries WHERE foodId = :foodId") suspend fun clearForFood(foodId: Long)
+    @Query("DELETE FROM reminder_deliveries") suspend fun clearAll()
 }
 
-@Database(entities = [FoodItem::class, ReminderDelivery::class], version = 1, exportSchema = false)
+@Database(entities = [FoodItem::class, ReminderDelivery::class], version = 2, exportSchema = true)
 @TypeConverters(DbConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun foodDao(): FoodDao
     abstract fun reminderDeliveryDao(): ReminderDeliveryDao
 
     companion object {
-        fun create(context: Context): AppDatabase = Room.databaseBuilder(
-            context.applicationContext,
-            AppDatabase::class.java,
-            "foodpiration.db",
-        ).build()
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE foods ADD COLUMN uuid TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE foods ADD COLUMN quantity TEXT")
+                db.execSQL("ALTER TABLE foods ADD COLUMN quantityUnit TEXT")
+                db.execSQL("ALTER TABLE foods ADD COLUMN photoPath TEXT")
+                db.execSQL("UPDATE foods SET uuid = lower(hex(randomblob(4))) || '-' || lower(hex(randomblob(2))) || '-4' || substr(lower(hex(randomblob(2))),2) || '-' || substr('89ab',abs(random()) % 4 + 1,1) || substr(lower(hex(randomblob(2))),2) || '-' || lower(hex(randomblob(6)))")
+                db.execSQL("UPDATE foods SET type = CASE type WHEN 'SNACK' THEN '零食' WHEN 'DRINK' THEN '饮料' WHEN 'DESSERT' THEN '甜品' WHEN 'FRUIT' THEN '水果' WHEN 'VEGETABLE' THEN '蔬菜' WHEN 'MEAT' THEN '肉类' WHEN 'FROZEN' THEN '冻货' WHEN 'NOODLES' THEN '粉面' ELSE type END")
+                db.execSQL("UPDATE foods SET location = CASE location WHEN 'FRIDGE' THEN '冰箱' WHEN 'OUTSIDE' THEN '外面' WHEN 'CABINET' THEN '柜子' WHEN 'OTHER' THEN '其他' ELSE location END")
+                db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_foods_uuid ON foods(uuid)")
+            }
+        }
+
+        fun create(context: Context): AppDatabase = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "foodpiration.db")
+            .addMigrations(MIGRATION_1_2)
+            .build()
     }
 }

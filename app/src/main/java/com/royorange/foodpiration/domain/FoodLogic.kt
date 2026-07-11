@@ -48,14 +48,14 @@ object FoodDates {
 
 data class FoodFilter(
     val query: String = "",
-    val types: Set<FoodType> = emptySet(),
-    val locations: Set<FoodLocation> = emptySet(),
+    val tags: Set<String> = emptySet(),
+    val locations: Set<String> = emptySet(),
     val ascending: Boolean = true,
 )
 
 fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence()
     .filter { filter.query.isBlank() || it.name.contains(filter.query.trim(), ignoreCase = true) }
-    .filter { filter.types.isEmpty() || it.type in filter.types }
+    .filter { filter.tags.isEmpty() || it.tag in filter.tags }
     .filter { filter.locations.isEmpty() || it.location in filter.locations }
     .sortedWith(if (filter.ascending) compareBy { it.expiryDate } else compareByDescending { it.expiryDate })
     .toList()
