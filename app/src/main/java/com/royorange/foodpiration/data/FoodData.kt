@@ -13,7 +13,7 @@ val DefaultFoodLocations = listOf("冰箱", "外面", "柜子", "其他")
 val DefaultQuantityUnits = listOf("个", "盒", "袋", "瓶", "罐", "kg", "g", "L", "ml")
 
 enum class ShelfLifeUnit(val label: String) { DAYS("天"), MONTHS("月"), YEARS("年") }
-enum class FoodStatus { ACTIVE, CONSUMED }
+enum class FoodStatus { ACTIVE, CONSUMED, DISCARDED }
 enum class ReminderStage { DAY, WEEK, MONTH, TWO_MONTHS, THREE_MONTHS }
 
 @Entity(tableName = "foods", indices = [Index("uuid", unique = true), Index("expiryDate"), Index("status")])
@@ -69,22 +69,25 @@ interface FoodDao {
     @Query("SELECT * FROM foods WHERE uuid = :uuid LIMIT 1") suspend fun getByUuid(uuid: String): FoodItem?
     @Insert suspend fun insert(item: FoodItem): Long
     @Insert(onConflict = OnConflictStrategy.REPLACE) suspend fun insertAll(items: List<FoodItem>)
-    @Update suspend fun update(item: FoodItem)
+    @Update suspend fun update(item: FoodItem): Int
     @Delete suspend fun delete(item: FoodItem)
     @Query("DELETE FROM foods") suspend fun deleteAll()
     @Query("UPDATE foods SET status = 'CONSUMED', quantity = '0', consumedAt = :now, updatedAt = :now WHERE id = :id") suspend fun markConsumed(id: Long, now: Long = System.currentTimeMillis())
+    @Query("UPDATE foods SET status = 'DISCARDED', quantity = '0', consumedAt = :now, updatedAt = :now WHERE id = :id") suspend fun markDiscarded(id: Long, now: Long = System.currentTimeMillis())
     @Query("UPDATE foods SET status = 'ACTIVE', consumedAt = NULL, quantity = CASE WHEN quantity = '0' THEN NULL ELSE quantity END, updatedAt = :now WHERE id = :id") suspend fun restore(id: Long, now: Long = System.currentTimeMillis())
 }
 
 @Dao
 interface ReminderDeliveryDao {
     @Query("SELECT * FROM reminder_deliveries WHERE foodId = :foodId") suspend fun forFood(foodId: Long): List<ReminderDelivery>
-    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insertAll(deliveries: List<ReminderDelivery>)
+    @Insert(onConflict = OnConflictStrategy.IGNORE) suspend fun insert(delivery: ReminderDelivery): Long
+    @Query("DELETE FROM reminder_deliveries WHERE foodId = :foodId AND stage IN (:stages)")
+    suspend fun delete(foodId: Long, stages: List<ReminderStage>)
     @Query("DELETE FROM reminder_deliveries WHERE foodId = :foodId") suspend fun clearForFood(foodId: Long)
     @Query("DELETE FROM reminder_deliveries") suspend fun clearAll()
 }
 
-@Database(entities = [FoodItem::class, ReminderDelivery::class], version = 2, exportSchema = true)
+@Database(entities = [FoodItem::class, ReminderDelivery::class], version = 3, exportSchema = true)
 @TypeConverters(DbConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun foodDao(): FoodDao
@@ -101,11 +104,30 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("UPDATE foods SET type = CASE type WHEN 'SNACK' THEN '零食' WHEN 'DRINK' THEN '饮料' WHEN 'DESSERT' THEN '甜品' WHEN 'FRUIT' THEN '水果' WHEN 'VEGETABLE' THEN '蔬菜' WHEN 'MEAT' THEN '肉类' WHEN 'FROZEN' THEN '冻货' WHEN 'NOODLES' THEN '粉面' ELSE type END")
                 db.execSQL("UPDATE foods SET location = CASE location WHEN 'FRIDGE' THEN '冰箱' WHEN 'OUTSIDE' THEN '外面' WHEN 'CABINET' THEN '柜子' WHEN 'OTHER' THEN '其他' ELSE location END")
                 db.execSQL("CREATE UNIQUE INDEX IF NOT EXISTS index_foods_uuid ON foods(uuid)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_foods_expiryDate ON foods(expiryDate)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_foods_status ON foods(status)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS reminder_deliveries (
+                        foodId INTEGER NOT NULL,
+                        stage TEXT NOT NULL,
+                        deliveredAt INTEGER NOT NULL,
+                        PRIMARY KEY(foodId, stage),
+                        FOREIGN KEY(foodId) REFERENCES foods(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_reminder_deliveries_foodId ON reminder_deliveries(foodId)")
             }
         }
 
+        // FoodStatus is persisted as text, so adding DISCARDED does not require a
+        // table rewrite. Keeping an explicit migration makes the version boundary
+        // visible and leaves existing installations fully compatible.
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) = Unit
+        }
+
         fun create(context: Context): AppDatabase = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "foodpiration.db")
-            .addMigrations(MIGRATION_1_2)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
             .build()
     }
 }

@@ -7,6 +7,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
@@ -68,15 +69,23 @@ class BackupManager(private val context: Context, private val repository: FoodRe
 
     private fun readZip(uri: Uri, includePhotos: Boolean): Map<String, ByteArray> {
         val result = mutableMapOf<String, ByteArray>()
+        val seen = mutableSetOf<String>()
         var total = 0L
+        var entryCount = 0
         context.contentResolver.openInputStream(uri)!!.use { input ->
             ZipInputStream(input).use { zip ->
                 while (true) {
                     val entry = zip.nextEntry ?: break
+                    entryCount++
+                    require(entryCount <= MAX_ENTRIES) { "备份包含过多文件" }
                     val name = entry.name.replace('\\', '/')
                     require(!name.startsWith('/') && ".." !in name.split('/')) { "备份包含不安全路径" }
-                    if (name == "manifest.json" || name == "foods.json" || includePhotos && name.startsWith("photos/")) {
-                        val bytes = zip.readBytes(); total += bytes.size
+                    require(!entry.isDirectory) { "备份不应包含目录条目" }
+                    require(seen.add(name)) { "备份包含重复文件：$name" }
+                    val isPhoto = name.startsWith("photos/") && name.removePrefix("photos/").let { it.isNotBlank() && '/' !in it }
+                    require(name == "manifest.json" || name == "foods.json" || isPhoto) { "备份包含未知文件：$name" }
+                    if (name == "manifest.json" || name == "foods.json" || includePhotos && isPhoto) {
+                        val bytes = readEntry(zip); total += bytes.size
                         require(total <= MAX_UNCOMPRESSED) { "备份解压后过大" }
                         result[name] = bytes
                     }
@@ -85,6 +94,20 @@ class BackupManager(private val context: Context, private val repository: FoodRe
             }
         }
         return result
+    }
+
+    private fun readEntry(zip: ZipInputStream): ByteArray {
+        val output = ByteArrayOutputStream()
+        val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
+        var size = 0L
+        while (true) {
+            val count = zip.read(buffer)
+            if (count < 0) break
+            size += count
+            require(size <= MAX_ENTRY_UNCOMPRESSED) { "备份中的单个文件过大" }
+            output.write(buffer, 0, count)
+        }
+        return output.toByteArray()
     }
 
     private fun toJson(foods: List<FoodItem>) = JSONArray().apply { foods.forEach { f -> put(JSONObject().apply {
@@ -108,5 +131,10 @@ class BackupManager(private val context: Context, private val repository: FoodRe
     private fun JSONObject.intOrNull(key: String) = if (isNull(key)) null else getInt(key)
     private fun JSONObject.longOrNull(key: String) = if (isNull(key)) null else getLong(key)
 
-    companion object { const val FORMAT_VERSION = 1; const val MAX_UNCOMPRESSED = 250L * 1024 * 1024 }
+    companion object {
+        const val FORMAT_VERSION = 2
+        const val MAX_ENTRIES = 1_000
+        const val MAX_ENTRY_UNCOMPRESSED = 64L * 1024 * 1024
+        const val MAX_UNCOMPRESSED = 250L * 1024 * 1024
+    }
 }

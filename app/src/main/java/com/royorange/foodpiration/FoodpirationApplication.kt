@@ -4,13 +4,18 @@ import android.app.Application
 import com.royorange.foodpiration.data.AppDatabase
 import com.royorange.foodpiration.data.FoodRepository
 import com.royorange.foodpiration.notifications.ReminderScheduler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class FoodpirationApplication : Application() {
+    private val applicationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val database by lazy { AppDatabase.create(this) }
     val repository by lazy { FoodRepository(database) }
 
     override fun onCreate() {
         super.onCreate()
-        ReminderScheduler.schedule(this)
+        applicationScope.launch { ReminderScheduler.schedule(this@FoodpirationApplication) }
     }
 }

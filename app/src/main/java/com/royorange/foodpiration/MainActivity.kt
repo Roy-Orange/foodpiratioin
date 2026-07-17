@@ -1,38 +1,37 @@
 package com.royorange.foodpiration
 
-import android.Manifest
-import android.os.Build
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
-import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
-import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.runtime.LaunchedEffect
-import androidx.core.content.ContextCompat
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.royorange.foodpiration.ui.FoodpirationApp
 import com.royorange.foodpiration.ui.MainViewModel
 import com.royorange.foodpiration.ui.theme.FoodpirationTheme
 
 class MainActivity : ComponentActivity() {
+    private val requestedFoodId = mutableLongStateOf(-1L)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedFoodId.longValue = intent.getLongExtra(EXTRA_FOOD_ID, -1L)
         setContent {
-            FoodpirationTheme {
-                if (Build.VERSION.SDK_INT >= 33) {
-                    val launcher = rememberLauncherForActivityResult(
-                        ActivityResultContracts.RequestPermission(),
-                    ) { }
-                    LaunchedEffect(Unit) {
-                        if (ContextCompat.checkSelfPermission(
-                                this@MainActivity,
-                                Manifest.permission.POST_NOTIFICATIONS,
-                            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
-                        ) launcher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                    }
-                }
-                FoodpirationApp(viewModel<MainViewModel>())
+            val vm = viewModel<MainViewModel>()
+            val state by vm.state.collectAsState()
+            FoodpirationTheme(state.themeMode) {
+                FoodpirationApp(vm, requestedFoodId.longValue.takeIf { it > 0 })
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        requestedFoodId.longValue = intent.getLongExtra(EXTRA_FOOD_ID, -1L)
+    }
+
+    companion object { const val EXTRA_FOOD_ID = "food_id" }
 }

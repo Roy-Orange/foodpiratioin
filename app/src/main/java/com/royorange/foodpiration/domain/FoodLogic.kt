@@ -51,11 +51,23 @@ data class FoodFilter(
     val tags: Set<String> = emptySet(),
     val locations: Set<String> = emptySet(),
     val ascending: Boolean = true,
+    val window: ExpiryWindow = ExpiryWindow.ALL,
 )
+
+enum class ExpiryWindow { ALL, WEEK, MONTH, LATER }
 
 fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence()
     .filter { filter.query.isBlank() || it.name.contains(filter.query.trim(), ignoreCase = true) }
     .filter { filter.tags.isEmpty() || it.tag in filter.tags }
     .filter { filter.locations.isEmpty() || it.location in filter.locations }
+    .filter {
+        val days = FoodDates.daysBetween(LocalDate.now(), it.expiryDate)
+        when (filter.window) {
+            ExpiryWindow.ALL -> true
+            ExpiryWindow.WEEK -> days in 0..7
+            ExpiryWindow.MONTH -> days in 8..30
+            ExpiryWindow.LATER -> days > 30
+        }
+    }
     .sortedWith(if (filter.ascending) compareBy { it.expiryDate } else compareByDescending { it.expiryDate })
     .toList()

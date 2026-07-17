@@ -1,11 +1,20 @@
 package com.royorange.foodpiration.domain
 
 import com.royorange.foodpiration.data.*
+import com.royorange.foodpiration.notifications.ReminderTime
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.time.LocalDate
 
 class FoodLogicTest {
+    @Test fun `reminder time rejects values outside a clock day`() {
+        assertThrows(IllegalArgumentException::class.java) { ReminderTime(-1, 0) }
+        assertThrows(IllegalArgumentException::class.java) { ReminderTime(24, 0) }
+        assertThrows(IllegalArgumentException::class.java) { ReminderTime(9, 60) }
+        assertEquals(ReminderTime(23, 59), ReminderTime(23, 59))
+    }
+
     @Test fun `calendar month calculation normalizes month end`() {
         assertEquals(
             LocalDate.of(2025, 2, 28),
@@ -47,5 +56,25 @@ class FoodLogicTest {
         ))
         assertEquals(listOf(1L), filtered.map { it.id })
         assertEquals(listOf(1L, 2L, 3L), foods.applyFilter(FoodFilter(ascending = false)).map { it.id })
+    }
+
+    @Test fun `expiry window filters use exclusive buckets`() {
+        val today = LocalDate.now()
+        val foods = listOf(
+            FoodItem(id = 1, name = "今天", expiryDate = today),
+            FoodItem(id = 2, name = "七天", expiryDate = today.plusDays(7)),
+            FoodItem(id = 3, name = "八天", expiryDate = today.plusDays(8)),
+            FoodItem(id = 4, name = "三十天", expiryDate = today.plusDays(30)),
+            FoodItem(id = 5, name = "更晚", expiryDate = today.plusDays(31)),
+            FoodItem(id = 6, name = "过期", expiryDate = today.minusDays(1)),
+        )
+
+        assertEquals(listOf(1L, 2L), foods.applyFilter(FoodFilter(window = ExpiryWindow.WEEK)).map { it.id })
+        assertEquals(listOf(3L, 4L), foods.applyFilter(FoodFilter(window = ExpiryWindow.MONTH)).map { it.id })
+        assertEquals(listOf(5L), foods.applyFilter(FoodFilter(window = ExpiryWindow.LATER)).map { it.id })
+    }
+
+    @Test fun `discarded is a distinct terminal status`() {
+        assertEquals(setOf(FoodStatus.ACTIVE, FoodStatus.CONSUMED, FoodStatus.DISCARDED), FoodStatus.entries.toSet())
     }
 }

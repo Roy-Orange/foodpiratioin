@@ -22,12 +22,12 @@ class FoodpirationUiTest {
     private val composeRule = createAndroidComposeRule<MainActivity>()
     @get:Rule val rules: RuleChain = RuleChain.outerRule(permissionRule).around(composeRule)
 
-    @Test fun appStartsOnExpiryTab() {
+    @Test fun appStartsOnInventoryTab() {
         waitForCompose()
-        composeRule.onNodeWithText("到期").performClick()
+        composeRule.onNodeWithText("库存").performClick()
         composeRule.onNodeWithText("Foodpiration").assertIsDisplayed()
-        composeRule.onNodeWithText("到期").assertIsDisplayed()
-        composeRule.onNodeWithText("还没有未到期食品").assertIsDisplayed()
+        composeRule.onNodeWithText("库存").assertIsDisplayed()
+        composeRule.onNodeWithText("还没有食品").assertIsDisplayed()
     }
 
     @Test fun productionDateOpensCalendar() {
