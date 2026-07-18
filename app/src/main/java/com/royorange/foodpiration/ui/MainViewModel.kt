@@ -11,7 +11,6 @@ import com.royorange.foodpiration.notifications.*
 import com.royorange.foodpiration.ui.theme.AppThemeMode
 import kotlinx.coroutines.flow.*
 import kotlinx.coroutines.launch
-import java.io.File
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -30,7 +29,7 @@ data class BackupUiState(val summary: BackupSummary? = null, val source: Uri? = 
 
 data class UiState(
     val tab: AppTab = AppTab.INVENTORY, val showForm: Boolean = false, val showSettings: Boolean = false, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(),
-    val form: FormState = FormState(), val reminderTime: ReminderTime = ReminderTime(), val themeMode: AppThemeMode = AppThemeMode.SYSTEM, val savedMessage: String? = null, val backup: BackupUiState = BackupUiState(),
+    val form: FormState = FormState(), val reminderTime: ReminderTime = ReminderTime(), val themeMode: AppThemeMode = AppThemeMode.SYSTEM, val selectedFoodIds: Set<Long> = emptySet(), val savedMessage: String? = null, val backup: BackupUiState = BackupUiState(),
 ) {
     val tags get() = (foods.sortedByDescending { it.createdAt }.mapNotNull { it.tag } + DefaultFoodTags).distinct()
     val locations get() = (foods.sortedByDescending { it.createdAt }.mapNotNull { it.location } + DefaultFoodLocations).distinct()
@@ -44,6 +43,8 @@ data class UiState(
     val consumedFoods get() = filteredFoods.filter { it.status == FoodStatus.CONSUMED }.sortedByDescending { it.consumedAt }
     val discardedFoods get() = filteredFoods.filter { it.status == FoodStatus.DISCARDED }.sortedByDescending { it.consumedAt }
     val hasFilters get() = filter.query.isNotBlank() || filter.tags.isNotEmpty() || filter.locations.isNotEmpty() || filter.window != ExpiryWindow.ALL
+    val selectionMode get() = selectedFoodIds.isNotEmpty()
+    val selectedFoods get() = foods.filter { it.id in selectedFoodIds }
 }
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -51,6 +52,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val repository = app.repository
     private val preferences = ReminderPreferences(application)
     private val backups = BackupManager(application, repository)
+    private val photos = app.photoStore
     private val appPreferences = application.getSharedPreferences("app_settings", android.content.Context.MODE_PRIVATE)
     private val mutable = MutableStateFlow(UiState())
     val state: StateFlow<UiState> = mutable.asStateFlow()
@@ -60,11 +62,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch { combine(repository.foods, preferences.time) { foods, time -> foods to time }.collect { (foods, time) -> mutable.update { it.copy(foods = foods, reminderTime = time) } } }
     }
 
-    fun selectTab(tab: AppTab) = mutable.update { it.copy(tab = tab, showForm = false, showSettings = false, savedMessage = null) }
+    fun selectTab(tab: AppTab) = mutable.update { it.copy(tab = tab, showForm = false, showSettings = false, selectedFoodIds = emptySet(), savedMessage = null) }
     fun consumeSavedMessage() = mutable.update { it.copy(savedMessage = null) }
-    fun openNew() = mutable.update { it.copy(showForm = true, showSettings = false, form = FormState()) }
-    fun closeForm() = mutable.update { it.copy(showForm = false, form = FormState()) }
-    fun openSettings() = mutable.update { it.copy(showSettings = true, showForm = false) }
+    fun openNew() = mutable.update { it.copy(showForm = true, showSettings = false, selectedFoodIds = emptySet(), form = FormState()) }
+    fun closeForm() {
+        val pendingPath = state.value.form.photoPath
+        mutable.update { it.copy(showForm = false, form = FormState()) }
+        viewModelScope.launch { photos.discardPending(pendingPath) }
+    }
+    fun openSettings() = mutable.update { it.copy(showSettings = true, showForm = false, selectedFoodIds = emptySet()) }
     fun closeSettings() = mutable.update { it.copy(showSettings = false) }
     fun setQuery(v: String) = mutable.update { it.copy(filter = it.filter.copy(query = v)) }
     fun setAscending(v: Boolean) = mutable.update { it.copy(filter = it.filter.copy(ascending = v)) }
@@ -72,6 +78,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleTag(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(tags = s.filter.tags.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun toggleLocation(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(locations = s.filter.locations.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun clearFilters(keepQuery: Boolean = true) = mutable.update { it.copy(filter = FoodFilter(query = if (keepQuery) it.filter.query else "")) }
+    fun toggleSelection(id: Long) = mutable.update { state -> state.copy(selectedFoodIds = state.selectedFoodIds.toMutableSet().apply { if (!add(id)) remove(id) }) }
+    fun clearSelection() = mutable.update { it.copy(selectedFoodIds = emptySet()) }
+    fun selectAllCurrent() = mutable.update { it.copy(selectedFoodIds = it.inventoryFoods.map(FoodItem::id).toSet()) }
     fun updateForm(transform: (FormState) -> FormState) = mutable.update { it.copy(form = recalculate(transform(it.form).copy(error = null))) }
     fun setProduction(v: LocalDate?) = updateDate(DateField.PRODUCTION, v)
     fun setExpiry(v: LocalDate?) = updateDate(DateField.EXPIRY, v)
@@ -107,20 +116,33 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         if (error != null) { mutable.update { it.copy(form = f.copy(error = error)) }; return }
         viewModelScope.launch {
             val old = f.editingId.takeIf { it != 0L }?.let { repository.get(it) }
-            repository.save(FoodItem(id=f.editingId, uuid=old?.uuid ?: java.util.UUID.randomUUID().toString(), name=f.name.trim(), tag=f.tag.trim().ifBlank { null }, productionDate=f.productionDate, shelfLifeValue=f.shelfLifeValue.toIntOrNull(), shelfLifeUnit=f.shelfLifeUnit.takeIf { f.shelfLifeValue.isNotBlank() }, expiryDate=expiry!!, location=f.location.trim().ifBlank { null }, quantity=quantity?.stripTrailingZeros()?.toPlainString(), quantityUnit=f.quantityUnit.trim().ifBlank { null }, photoPath=f.photoPath, remindDay=f.remindDay, remindWeek=f.remindWeek, remindMonth=f.remindMonth, remindTwoMonths=f.remindTwoMonths, remindThreeMonths=f.remindThreeMonths, status=old?.status ?: FoodStatus.ACTIVE, createdAt=old?.createdAt ?: System.currentTimeMillis(), consumedAt=old?.consumedAt))
-            mutable.update { it.copy(showForm=false, form=FormState(), savedMessage="已保存 ${f.name.trim()}") }
+            val uuid = old?.uuid ?: java.util.UUID.randomUUID().toString()
+            runCatching {
+                val photoPath = photos.promote(f.photoPath, uuid)
+                repository.save(FoodItem(id=f.editingId, uuid=uuid, name=f.name.trim(), tag=f.tag.trim().ifBlank { null }, productionDate=f.productionDate, shelfLifeValue=f.shelfLifeValue.toIntOrNull(), shelfLifeUnit=f.shelfLifeUnit.takeIf { f.shelfLifeValue.isNotBlank() }, expiryDate=expiry!!, location=f.location.trim().ifBlank { null }, quantity=quantity?.stripTrailingZeros()?.toPlainString(), quantityUnit=f.quantityUnit.trim().ifBlank { null }, photoPath=photoPath, remindDay=f.remindDay, remindWeek=f.remindWeek, remindMonth=f.remindMonth, remindTwoMonths=f.remindTwoMonths, remindThreeMonths=f.remindThreeMonths, status=old?.status ?: FoodStatus.ACTIVE, createdAt=old?.createdAt ?: System.currentTimeMillis(), consumedAt=old?.consumedAt))
+                photos.deleteIfReplaced(old?.photoPath, photoPath)
+            }.onSuccess {
+                mutable.update { it.copy(showForm=false, form=FormState(), savedMessage="已保存 ${f.name.trim()}") }
+            }.onFailure { error ->
+                mutable.update { it.copy(form = it.form.copy(error = "保存失败：${error.message}")) }
+            }
         }
     }
 
-    fun edit(item: FoodItem) = mutable.update { it.copy(showForm=true, showSettings=false, form=FormState(editingId=item.id,name=item.name,tag=item.tag.orEmpty(),productionDate=item.productionDate,shelfLifeValue=item.shelfLifeValue?.toString().orEmpty(),shelfLifeUnit=item.shelfLifeUnit?:ShelfLifeUnit.DAYS,expiryDate=item.expiryDate,location=item.location.orEmpty(),quantity=item.quantity.orEmpty(),quantityUnit=item.quantityUnit.orEmpty(),photoPath=item.photoPath,remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth,remindTwoMonths=item.remindTwoMonths,remindThreeMonths=item.remindThreeMonths,derivedField=when { item.productionDate!=null&&item.shelfLifeValue!=null->DateField.EXPIRY;item.productionDate!=null->DateField.SHELF_LIFE;item.shelfLifeValue!=null->DateField.PRODUCTION;else->null })) }
-    fun duplicate(item: FoodItem) = mutable.update { it.copy(showForm=true, showSettings=false, form=FormState(name=item.name,tag=item.tag.orEmpty(),productionDate=item.productionDate,shelfLifeValue=item.shelfLifeValue?.toString().orEmpty(),shelfLifeUnit=item.shelfLifeUnit?:ShelfLifeUnit.DAYS,expiryDate=item.expiryDate,location=item.location.orEmpty(),quantity=item.quantity.orEmpty(),quantityUnit=item.quantityUnit.orEmpty(),remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth,remindTwoMonths=item.remindTwoMonths,remindThreeMonths=item.remindThreeMonths,derivedField=when { item.productionDate!=null&&item.shelfLifeValue!=null->DateField.EXPIRY;item.productionDate!=null->DateField.SHELF_LIFE;else->null })) }
-    fun delete(item: FoodItem) = viewModelScope.launch { item.photoPath?.let { File(it).delete() }; repository.delete(item) }
+    fun edit(item: FoodItem) = mutable.update { it.copy(showForm=true, showSettings=false, selectedFoodIds=emptySet(), form=FormState(editingId=item.id,name=item.name,tag=item.tag.orEmpty(),productionDate=item.productionDate,shelfLifeValue=item.shelfLifeValue?.toString().orEmpty(),shelfLifeUnit=item.shelfLifeUnit?:ShelfLifeUnit.DAYS,expiryDate=item.expiryDate,location=item.location.orEmpty(),quantity=item.quantity.orEmpty(),quantityUnit=item.quantityUnit.orEmpty(),photoPath=item.photoPath,remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth,remindTwoMonths=item.remindTwoMonths,remindThreeMonths=item.remindThreeMonths,derivedField=when { item.productionDate!=null&&item.shelfLifeValue!=null->DateField.EXPIRY;item.productionDate!=null->DateField.SHELF_LIFE;item.shelfLifeValue!=null->DateField.PRODUCTION;else->null })) }
+    fun duplicate(item: FoodItem) = mutable.update { it.copy(showForm=true, showSettings=false, selectedFoodIds=emptySet(), form=FormState(name=item.name,tag=item.tag.orEmpty(),productionDate=item.productionDate,shelfLifeValue=item.shelfLifeValue?.toString().orEmpty(),shelfLifeUnit=item.shelfLifeUnit?:ShelfLifeUnit.DAYS,expiryDate=item.expiryDate,location=item.location.orEmpty(),quantity=item.quantity.orEmpty(),quantityUnit=item.quantityUnit.orEmpty(),remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth,remindTwoMonths=item.remindTwoMonths,remindThreeMonths=item.remindThreeMonths,derivedField=when { item.productionDate!=null&&item.shelfLifeValue!=null->DateField.EXPIRY;item.productionDate!=null->DateField.SHELF_LIFE;else->null })) }
+    fun delete(item: FoodItem) = viewModelScope.launch { repository.delete(item); photos.delete(item.photoPath) }
     fun consume(item: FoodItem) = viewModelScope.launch { repository.consume(item.id) }
     fun discard(item: FoodItem) = viewModelScope.launch { repository.discard(item.id) }
     fun restore(item: FoodItem) = viewModelScope.launch { repository.restore(item.id) }
-    fun changeQuantity(item: FoodItem, raw: String) { val n=runCatching{BigDecimal(raw)}.getOrNull()?:return; if(n<=BigDecimal.ZERO) consume(item) else viewModelScope.launch { repository.save(item.copy(quantity=n.stripTrailingZeros().toPlainString())) } }
-    fun setPhoto(uri: Uri?) { if(uri==null)return; viewModelScope.launch { runCatching { val dir=File(getApplication<Application>().filesDir,"food_photos").apply{mkdirs()}; val target=File(dir,"pending-${System.currentTimeMillis()}.jpg"); getApplication<Application>().contentResolver.openInputStream(uri)!!.use{input->target.outputStream().use(input::copyTo)}; mutable.update{it.copy(form=it.form.copy(photoPath=target.absolutePath))} }.onFailure { e -> mutable.update{it.copy(form=it.form.copy(error="读取照片失败：${e.message}"))} } } }
-    fun removePhoto() = mutable.update { it.copy(form=it.form.copy(photoPath=null)) }
+    fun changeQuantity(item: FoodItem, raw: String) { val n=FoodQuantities.parse(raw)?:return; if(n>BigDecimal.ZERO) viewModelScope.launch { repository.save(item.copy(quantity=FoodQuantities.storageValue(n))) } }
+    fun setPhoto(uri: Uri?) = importPhoto(uri, null)
+    fun setCameraPhoto(uri: Uri?, sourcePath: String) = importPhoto(uri, sourcePath)
+    private fun importPhoto(uri: Uri?, cleanupSourcePath: String?) { if(uri==null)return; viewModelScope.launch { runCatching { photos.import(uri, state.value.form.photoPath) }.onSuccess { path -> mutable.update{it.copy(form=it.form.copy(photoPath=path,error=null))} }.onFailure { e -> mutable.update{it.copy(form=it.form.copy(error="读取照片失败：${e.message}"))} }; cleanupSourcePath?.let { java.io.File(it).delete() } } }
+    fun removePhoto() { val path=state.value.form.photoPath; mutable.update { it.copy(form=it.form.copy(photoPath=null)) }; viewModelScope.launch { photos.discardPending(path) } }
+
+    fun batchMark(status: FoodStatus) { val ids=state.value.selectedFoodIds; viewModelScope.launch { val count=repository.markAll(ids,status); mutable.update { it.copy(selectedFoodIds=emptySet(),savedMessage=if(status==FoodStatus.CONSUMED)"已将 $count 件食品标记为吃完" else "已将 $count 件食品标记为丢弃") } } }
+    fun batchMove(location: String?) { val ids=state.value.selectedFoodIds; viewModelScope.launch { val count=repository.moveAll(ids,location); mutable.update { it.copy(selectedFoodIds=emptySet(),savedMessage="已移动 $count 件食品") } } }
     fun setReminderTime(time: ReminderTime)=viewModelScope.launch{preferences.set(time);ReminderScheduler.scheduleAt(getApplication(),time)}
     fun setThemeMode(mode: AppThemeMode) {
         appPreferences.edit().putString("theme", mode.name).apply()

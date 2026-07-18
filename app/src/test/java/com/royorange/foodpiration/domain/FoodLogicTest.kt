@@ -2,10 +2,12 @@ package com.royorange.foodpiration.domain
 
 import com.royorange.foodpiration.data.*
 import com.royorange.foodpiration.notifications.ReminderTime
+import com.royorange.foodpiration.notifications.ReminderPolicy
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertThrows
 import org.junit.Test
 import java.time.LocalDate
+import java.math.BigDecimal
 
 class FoodLogicTest {
     @Test fun `reminder time rejects values outside a clock day`() {
@@ -76,5 +78,30 @@ class FoodLogicTest {
 
     @Test fun `discarded is a distinct terminal status`() {
         assertEquals(setOf(FoodStatus.ACTIVE, FoodStatus.CONSUMED, FoodStatus.DISCARDED), FoodStatus.entries.toSet())
+    }
+
+    @Test fun `reminder catch up stops after three expired days`() {
+        val today = LocalDate.of(2026, 7, 18)
+        fun item(expiry: LocalDate) = FoodItem(name = "牛奶", expiryDate = expiry, remindDay = true, remindWeek = false)
+
+        assertEquals(listOf(ReminderStage.DAY), ReminderPolicy.dueStages(item(today), today))
+        assertEquals(listOf(ReminderStage.DAY), ReminderPolicy.dueStages(item(today.minusDays(1)), today))
+        assertEquals(listOf(ReminderStage.DAY), ReminderPolicy.dueStages(item(today.minusDays(3)), today))
+        assertEquals(emptyList<ReminderStage>(), ReminderPolicy.dueStages(item(today.minusDays(4)), today))
+    }
+
+    @Test fun `reminder messages describe expired food without negative days`() {
+        val today = LocalDate.of(2026, 7, 18)
+        assertEquals("今天到期，请尽快处理", ReminderPolicy.message(today, today))
+        assertEquals("已过期 1 天，请尽快处理", ReminderPolicy.message(today.minusDays(1), today))
+        assertEquals("已过期 3 天", ReminderPolicy.shortLabel(today.minusDays(3), today))
+    }
+
+    @Test fun `quantity stepping supports decimals and missing quantities`() {
+        assertEquals(BigDecimal("3"), FoodQuantities.step("2", 1))
+        assertEquals(BigDecimal("0.5"), FoodQuantities.step("1.5", -1))
+        assertEquals(BigDecimal("0"), FoodQuantities.step("1", -1))
+        assertEquals(null, FoodQuantities.step(null, 1))
+        assertEquals("1.5", FoodQuantities.storageValue(BigDecimal("1.500")))
     }
 }

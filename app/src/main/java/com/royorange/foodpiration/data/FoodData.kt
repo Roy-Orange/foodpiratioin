@@ -74,6 +74,8 @@ interface FoodDao {
     @Query("DELETE FROM foods") suspend fun deleteAll()
     @Query("UPDATE foods SET status = 'CONSUMED', quantity = '0', consumedAt = :now, updatedAt = :now WHERE id = :id") suspend fun markConsumed(id: Long, now: Long = System.currentTimeMillis())
     @Query("UPDATE foods SET status = 'DISCARDED', quantity = '0', consumedAt = :now, updatedAt = :now WHERE id = :id") suspend fun markDiscarded(id: Long, now: Long = System.currentTimeMillis())
+    @Query("UPDATE foods SET status = :status, quantity = '0', consumedAt = :now, updatedAt = :now WHERE id IN (:ids)") suspend fun markAll(ids: List<Long>, status: FoodStatus, now: Long): Int
+    @Query("UPDATE foods SET location = :location, updatedAt = :now WHERE id IN (:ids)") suspend fun moveAll(ids: List<Long>, location: String?, now: Long): Int
     @Query("UPDATE foods SET status = 'ACTIVE', consumedAt = NULL, quantity = CASE WHEN quantity = '0' THEN NULL ELSE quantity END, updatedAt = :now WHERE id = :id") suspend fun restore(id: Long, now: Long = System.currentTimeMillis())
 }
 

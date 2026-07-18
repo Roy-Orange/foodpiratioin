@@ -3,6 +3,7 @@ package com.royorange.foodpiration.domain
 import com.royorange.foodpiration.data.*
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
+import java.math.BigDecimal
 
 enum class Urgency { EXPIRED, WEEK, MONTH, NORMAL }
 
@@ -44,6 +45,12 @@ object FoodDates {
         if (item.remindTwoMonths) add(ReminderStage.TWO_MONTHS)
         if (item.remindThreeMonths) add(ReminderStage.THREE_MONTHS)
     }
+}
+
+object FoodQuantities {
+    fun parse(raw: String?): BigDecimal? = raw?.let { runCatching { BigDecimal(it) }.getOrNull() }
+    fun step(raw: String?, delta: Int): BigDecimal? = parse(raw)?.add(BigDecimal.valueOf(delta.toLong()))
+    fun storageValue(value: BigDecimal): String = value.stripTrailingZeros().toPlainString()
 }
 
 data class FoodFilter(

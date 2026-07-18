@@ -1,13 +1,8 @@
 package com.royorange.foodpiration.notifications
 
-import android.Manifest
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.app.PendingIntent
-import android.content.pm.PackageManager
-import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.datastore.preferences.core.edit
@@ -19,7 +14,6 @@ import com.royorange.foodpiration.R
 import com.royorange.foodpiration.MainActivity
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.ReminderStage
-import com.royorange.foodpiration.domain.FoodDates
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import java.time.Duration
@@ -83,14 +77,12 @@ class ReminderWorker(
         val app = applicationContext as FoodpirationApplication
         val repository = app.repository
         val today = LocalDate.now()
-        ensureChannel()
-        if (!notificationsAvailable()) return Result.success()
+        NotificationSupport.ensureChannel(applicationContext)
+        if (NotificationSupport.state(applicationContext) != NotificationState.ENABLED) return Result.success()
 
         val reminders = buildList {
             repository.getActive().forEach { item ->
-            if (item.expiryDate.isBefore(today)) return@forEach
-            val due = FoodDates.enabledStages(item)
-                .filter { !FoodDates.reminderDate(item.expiryDate, it).isAfter(today) }
+            val due = ReminderPolicy.dueStages(item, today)
             val claimed = repository.claimReminderDeliveries(item.id, due)
                 if (claimed.isNotEmpty()) add(DueReminder(item, claimed))
             }
@@ -111,30 +103,9 @@ class ReminderWorker(
         return PendingIntent.getActivity(applicationContext, foodId?.hashCode() ?: SUMMARY_ID, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
     }
 
-    private fun ensureChannel() {
-        val manager = applicationContext.getSystemService(NotificationManager::class.java)
-        manager.createNotificationChannel(NotificationChannel(
-            CHANNEL_ID,
-            "食品到期提醒",
-            NotificationManager.IMPORTANCE_DEFAULT,
-        ).apply { description = "根据食品到期日发送提醒" })
-    }
-
-    private fun notificationsAvailable(): Boolean {
-        if (Build.VERSION.SDK_INT >= 33 &&
-            applicationContext.checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED
-        ) return false
-        return NotificationManagerCompat.from(applicationContext).areNotificationsEnabled()
-    }
-
     private fun sendSingleNotification(item: FoodItem, today: LocalDate): Boolean {
-        if (!notificationsAvailable()) return false
-        val days = FoodDates.daysBetween(today, item.expiryDate)
-        val message = when (days) {
-            0 -> "今天到期，请尽快处理"
-            1 -> "明天到期"
-            else -> "还有 ${days} 天到期（${item.expiryDate}）"
-        }
+        if (NotificationSupport.state(applicationContext) != NotificationState.ENABLED) return false
+        val message = ReminderPolicy.message(item.expiryDate, today)
         val notification = NotificationCompat.Builder(applicationContext, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(item.name)
@@ -152,10 +123,9 @@ class ReminderWorker(
     }
 
     private fun sendSummaryNotification(items: List<FoodItem>, today: LocalDate): Boolean {
-        if (!notificationsAvailable()) return false
+        if (NotificationSupport.state(applicationContext) != NotificationState.ENABLED) return false
         val lines = items.take(5).map { item ->
-            val days = FoodDates.daysBetween(today, item.expiryDate)
-            "${item.name} · ${when (days) { 0 -> "今天到期"; 1 -> "明天到期"; else -> "剩 $days 天" }}"
+            "${item.name} · ${ReminderPolicy.shortLabel(item.expiryDate, today)}"
         }
         val style = NotificationCompat.InboxStyle().setBigContentTitle("${items.size} 件食品需要关注")
         lines.forEach(style::addLine)

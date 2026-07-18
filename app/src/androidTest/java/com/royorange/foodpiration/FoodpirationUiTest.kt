@@ -7,6 +7,12 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.onNodeWithTag
+import com.royorange.foodpiration.data.FoodItem
+import com.royorange.foodpiration.data.FoodStatus
+import kotlinx.coroutines.runBlocking
 import androidx.test.espresso.Espresso.onView
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
@@ -16,6 +22,7 @@ import androidx.test.rule.GrantPermissionRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.rules.RuleChain
+import java.time.LocalDate
 
 class FoodpirationUiTest {
     private val permissionRule = GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
@@ -23,18 +30,55 @@ class FoodpirationUiTest {
     @get:Rule val rules: RuleChain = RuleChain.outerRule(permissionRule).around(composeRule)
 
     @Test fun appStartsOnInventoryTab() {
+        resetData()
         waitForCompose()
-        composeRule.onNodeWithText("库存").performClick()
         composeRule.onNodeWithText("Foodpiration").assertIsDisplayed()
-        composeRule.onNodeWithText("库存").assertIsDisplayed()
+        composeRule.onAllNodesWithText("库存")[0].assertIsDisplayed()
         composeRule.onNodeWithText("还没有食品").assertIsDisplayed()
     }
 
     @Test fun productionDateOpensCalendar() {
+        resetData()
         waitForCompose()
-        composeRule.onNodeWithContentDescription("添加食品").performClick()
+        composeRule.onNodeWithTag("add-food").performClick()
         composeRule.onAllNodesWithContentDescription("选择日期")[0].performClick()
         onView(withId(android.R.id.button1)).inRoot(isDialog()).check(matches(isDisplayed()))
+    }
+
+    @Test fun longPressCanSelectAllAndBatchDiscard() {
+        resetData()
+        val first = seedFood("测试牛奶")
+        val second = seedFood("测试酸奶")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("测试牛奶").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("测试牛奶").performTouchInput { longClick() }
+        composeRule.onNodeWithText("已选择 1 项").assertIsDisplayed()
+        composeRule.onNodeWithText("全选").performClick()
+        composeRule.onNodeWithText("已选择 2 项").assertIsDisplayed()
+        composeRule.onNodeWithTag("batch-discard").performClick()
+        composeRule.onNodeWithText("标记为已丢弃？").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm-batch").performClick()
+        composeRule.waitUntil(5_000) { runBlocking { app().repository.get(first)?.status == FoodStatus.DISCARDED && app().repository.get(second)?.status == FoodStatus.DISCARDED } }
+    }
+
+    @Test fun quantityReachingZeroAsksAndCanDiscard() {
+        resetData()
+        val id = seedFood("数量测试", quantity = "1")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithContentDescription("减少 数量测试 的数量").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithContentDescription("减少 数量测试 的数量").performClick()
+        composeRule.onNodeWithText("数量测试 数量已归零").assertIsDisplayed()
+        composeRule.onNodeWithText("已丢弃").performClick()
+        composeRule.waitUntil(5_000) { runBlocking { app().repository.get(id)?.status == FoodStatus.DISCARDED } }
+    }
+
+    private fun app() = composeRule.activity.application as FoodpirationApplication
+
+    private fun resetData() {
+        runBlocking { app().database.clearAllTables() }
+        composeRule.waitForIdle()
+    }
+
+    private fun seedFood(name: String, quantity: String? = null): Long = runBlocking {
+        app().repository.save(FoodItem(name = name, quantity = quantity, quantityUnit = quantity?.let { "盒" }, expiryDate = LocalDate.now().plusDays(2)))
     }
 
     private fun waitForCompose() {

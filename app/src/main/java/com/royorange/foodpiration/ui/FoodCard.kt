@@ -1,0 +1,60 @@
+@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
+
+package com.royorange.foodpiration.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.*
+import androidx.compose.material3.*
+import androidx.compose.runtime.*
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.selected
+import com.royorange.foodpiration.data.FoodItem
+import com.royorange.foodpiration.data.FoodStatus
+import com.royorange.foodpiration.domain.FoodDates
+import com.royorange.foodpiration.domain.Urgency
+import com.royorange.foodpiration.domain.FoodQuantities
+import java.math.BigDecimal
+import java.time.LocalDate
+
+@Composable
+fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuantity:(FoodItem)->Unit,selectionMode:Boolean,selected:Boolean,onToggleSelection:()->Unit){
+    if(selectionMode){FoodCard(item,vm,onDelete,onZeroQuantity,true,selected,onToggleSelection);return}
+    val dismissState=rememberSwipeToDismissBoxState()
+    LaunchedEffect(dismissState.currentValue){when(dismissState.currentValue){SwipeToDismissBoxValue.StartToEnd->vm.consume(item);SwipeToDismissBoxValue.EndToStart->vm.edit(item);SwipeToDismissBoxValue.Settled->Unit};if(dismissState.currentValue!=SwipeToDismissBoxValue.Settled)dismissState.snapTo(SwipeToDismissBoxValue.Settled)}
+    SwipeToDismissBox(state=dismissState,backgroundContent={val consume=dismissState.dismissDirection==SwipeToDismissBoxValue.StartToEnd;Row(Modifier.fillMaxSize().background(if(consume)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(18.dp)).padding(horizontal=20.dp),horizontalArrangement=if(consume)Arrangement.Start else Arrangement.End,verticalAlignment=Alignment.CenterVertically){Icon(if(consume)Icons.Default.Done else Icons.Default.Edit,null);Text(if(consume)"  已吃完" else "  编辑")}}){FoodCard(item,vm,onDelete,onZeroQuantity,false,false,onToggleSelection)}
+}
+
+@Composable
+fun FoodCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuantity:(FoodItem)->Unit= {},selectionMode:Boolean=false,selected:Boolean=false,onToggleSelection:()->Unit={}){
+    var menu by remember{mutableStateOf(false)};var quantityDialog by remember{mutableStateOf(false)}
+    val urgency=FoodDates.urgency(item.expiryDate)
+    val accent=when{item.status==FoodStatus.DISCARDED->MaterialTheme.colorScheme.error;item.status==FoodStatus.CONSUMED->MaterialTheme.colorScheme.outline;urgency==Urgency.EXPIRED->MaterialTheme.colorScheme.error;urgency==Urgency.WEEK->Color(0xFFD97706);urgency==Urgency.MONTH->Color(0xFFB7791F);else->MaterialTheme.colorScheme.primary}
+    Card(modifier=Modifier.semantics{this.selected=selected}.combinedClickable(onClickLabel=if(selectionMode)"切换选择 ${item.name}" else "编辑 ${item.name}",onLongClickLabel="选择 ${item.name}",onClick={if(selectionMode)onToggleSelection()else vm.edit(item)},onLongClick=onToggleSelection),shape=RoundedCornerShape(18.dp),colors=CardDefaults.cardColors(containerColor=if(selected)MaterialTheme.colorScheme.primaryContainer.copy(alpha=.45f)else MaterialTheme.colorScheme.surface),border=BorderStroke(if(selected)2.dp else 1.dp,if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha=.22f))){
+        Row(Modifier.fillMaxWidth().heightIn(min=92.dp),verticalAlignment=Alignment.CenterVertically){Box(Modifier.width(5.dp).heightIn(min=92.dp).background(accent));Spacer(Modifier.width(12.dp));if(selected)Icon(Icons.Default.CheckCircle,"已选择 ${item.name}",tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(40.dp))else if(item.photoPath==null)FoodCategoryAvatar(item.tag)else PhotoThumb(item.photoPath);Spacer(Modifier.width(12.dp))
+            Column(Modifier.weight(1f).padding(vertical=12.dp),verticalArrangement=Arrangement.spacedBy(4.dp)){Text(item.name,style=MaterialTheme.typography.titleMedium,fontWeight=FontWeight.Bold,maxLines=2,overflow=TextOverflow.Ellipsis);Text(statusLabel(item),style=MaterialTheme.typography.bodyMedium,color=accent,fontWeight=FontWeight.SemiBold);val meta=listOfNotNull(item.location?.let{"📍 $it"},item.tag).joinToString("  ·  ");if(meta.isNotBlank())Text(meta,style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant,maxLines=1,overflow=TextOverflow.Ellipsis)
+                if(!selectionMode&&item.status==FoodStatus.ACTIVE&&item.quantityDecimal()!=null)QuantityStepper(item,{raw->vm.changeQuantity(item,raw)},{quantityDialog=true},{onZeroQuantity(item)})
+            }
+            if(!selectionMode)Box{IconButton({menu=true}){Icon(Icons.Default.MoreVert,"${item.name} 的更多操作")};DropdownMenu(menu,{menu=false}){DropdownMenuItem({Text("编辑")},{menu=false;vm.edit(item)},leadingIcon={Icon(Icons.Default.Edit,null)});DropdownMenuItem({Text("复制并新增")},{menu=false;vm.duplicate(item)},leadingIcon={Icon(Icons.Default.ContentCopy,null)});if(item.status==FoodStatus.ACTIVE){if(item.quantity==null)DropdownMenuItem({Text("设置数量")},{menu=false;vm.edit(item)},leadingIcon={Icon(Icons.Default.Numbers,null)});DropdownMenuItem({Text("标记为已吃完")},{menu=false;vm.consume(item)},leadingIcon={Icon(Icons.Default.Done,null)});DropdownMenuItem({Text("标记为已丢弃")},{menu=false;vm.discard(item)},leadingIcon={Icon(Icons.Default.DeleteSweep,null)})}else DropdownMenuItem({Text("恢复到库存")},{menu=false;vm.restore(item)},leadingIcon={Icon(Icons.Default.Restore,null)});DropdownMenuItem({Text("永久删除",color=MaterialTheme.colorScheme.error)},{menu=false;onDelete(item)},leadingIcon={Icon(Icons.Default.DeleteOutline,null,tint=MaterialTheme.colorScheme.error)})}}
+        }
+    }
+    if(quantityDialog)QuantityDialog(item,{quantityDialog=false},{raw->val value=runCatching{BigDecimal(raw)}.getOrNull();if(value!=null&&value>BigDecimal.ZERO)vm.changeQuantity(item,raw)else onZeroQuantity(item);quantityDialog=false})
+}
+
+@Composable private fun QuantityStepper(item:FoodItem,onChange:(String)->Unit,onExact:()->Unit,onZero:()->Unit){val quantity=item.quantityDecimal()?:return;Row(verticalAlignment=Alignment.CenterVertically){IconButton({val next=FoodQuantities.step(item.quantity,-1)!!;if(next<=BigDecimal.ZERO)onZero()else onChange(FoodQuantities.storageValue(next))},Modifier.size(48.dp)){Icon(Icons.Default.Remove,"减少 ${item.name} 的数量")};TextButton(onExact,contentPadding=PaddingValues(horizontal=5.dp)){Text("${item.quantity}${item.quantityUnit?.let{" $it"}.orEmpty()}",maxLines=1)};IconButton({onChange(FoodQuantities.storageValue(quantity+BigDecimal.ONE))},Modifier.size(48.dp)){Icon(Icons.Default.Add,"增加 ${item.name} 的数量")}}}
+@Composable private fun QuantityDialog(item:FoodItem,onDismiss:()->Unit,onSave:(String)->Unit){var value by remember{mutableStateOf(item.quantity.orEmpty())};AlertDialog(onDismiss,title={Text("修改 ${item.name} 的数量")},text={OutlinedTextField(value,{value=it.filter{c->c.isDigit()||c=='.'}},label={Text("数量")},suffix={Text(item.quantityUnit.orEmpty())},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=KeyboardType.Decimal))},confirmButton={TextButton({onSave(value)}){Text("保存")}},dismissButton={TextButton(onDismiss){Text("取消")}})}
+
+private fun FoodItem.quantityDecimal()=FoodQuantities.parse(quantity)
+private fun statusLabel(item:FoodItem):String{if(item.status==FoodStatus.CONSUMED)return "已吃完";if(item.status==FoodStatus.DISCARDED)return "已丢弃";val days=FoodDates.daysBetween(LocalDate.now(),item.expiryDate);return when{days<0->"已过期 ${-days} 天";days==0->"今天到期";days==1->"明天到期";else->"剩 $days 天"}}
