@@ -32,6 +32,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import com.royorange.foodpiration.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -64,9 +66,9 @@ private val ChoiceChipMinWidth=76.dp
 private val ChoiceChipHeight=48.dp
 private val ChoiceChipCornerRadius=16.dp
 
-@Composable fun DashedAddChip(description:String,onClick:()->Unit){
+@Composable fun DashedAddChip(description:String,modifier:Modifier=Modifier,onClick:()->Unit){
     val color=MaterialTheme.colorScheme.primary
-    Box(Modifier.padding(top=5.dp,end=5.dp).width(ChoiceChipMinWidth).height(ChoiceChipHeight).drawBehind{val width=1.5.dp.toPx();drawRoundRect(color=color,style=Stroke(width=width,pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),5.dp.toPx()))),cornerRadius=androidx.compose.ui.geometry.CornerRadius(ChoiceChipCornerRadius.toPx()))}.clickable(onClick=onClick),contentAlignment=Alignment.Center){Icon(Icons.Default.Add,description,tint=color)}
+    Box(modifier.padding(top=5.dp,end=5.dp).width(ChoiceChipMinWidth).height(ChoiceChipHeight).drawBehind{val width=1.5.dp.toPx();drawRoundRect(color=color,style=Stroke(width=width,pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),5.dp.toPx()))),cornerRadius=androidx.compose.ui.geometry.CornerRadius(ChoiceChipCornerRadius.toPx()))}.clickable(onClick=onClick).semantics{contentDescription=description},contentAlignment=Alignment.Center){Icon(Icons.Default.Add,null,tint=color)}
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)

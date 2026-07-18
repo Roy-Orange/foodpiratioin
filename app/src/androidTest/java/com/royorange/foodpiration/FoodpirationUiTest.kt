@@ -8,6 +8,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
@@ -15,10 +16,12 @@ import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.semantics.SemanticsActions
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
 import kotlinx.coroutines.runBlocking
 import androidx.test.espresso.Espresso.onView
+import androidx.test.espresso.Espresso.closeSoftKeyboard
 import androidx.test.espresso.assertion.ViewAssertions.matches
 import androidx.test.espresso.matcher.ViewMatchers.isDisplayed
 import androidx.test.espresso.matcher.ViewMatchers.withId
@@ -134,6 +137,26 @@ class FoodpirationUiTest {
         composeRule.onNodeWithText("标签保护测试").assertIsDisplayed()
     }
 
+    @Test fun customUnitUsesTheSameAddAndProtectedDeleteFlow() {
+        resetData()
+        seedFood("单位保护测试", quantity = "2", quantityUnit = "测试桶")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("单位保护测试").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("add-food").performClick()
+        composeRule.onNodeWithTag("toggle-more").performClick()
+        composeRule.onNodeWithText("点按选择；长按自定义单位可删除。").performScrollTo()
+        composeRule.onNodeWithTag("add-unit").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("custom-choice-input").performTextInput("测试箱")
+        composeRule.onNodeWithTag("confirm-custom-choice").performClick()
+        closeSoftKeyboard()
+        composeRule.onNodeWithText("点按选择；长按自定义单位可删除。").performScrollTo()
+        composeRule.onNodeWithTag("choice-测试箱").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("choice-测试桶").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithContentDescription("删除测试桶").performClick()
+        composeRule.onNodeWithText("无法删除单位").assertIsDisplayed()
+        composeRule.onNodeWithText("查看相关食品").performClick()
+        composeRule.onNodeWithText("单位保护测试").assertIsDisplayed()
+    }
+
     private fun app() = composeRule.activity.application as FoodpirationApplication
 
     private fun resetData() {
@@ -141,8 +164,8 @@ class FoodpirationUiTest {
         composeRule.waitForIdle()
     }
 
-    private fun seedFood(name: String, quantity: String? = null, tag: String? = null): Long = runBlocking {
-        app().repository.save(FoodItem(name = name, tag = tag, quantity = quantity, quantityUnit = quantity?.let { "盒" }, expiryDate = LocalDate.now().plusDays(2)))
+    private fun seedFood(name: String, quantity: String? = null, tag: String? = null, quantityUnit: String? = quantity?.let { "盒" }): Long = runBlocking {
+        app().repository.save(FoodItem(name = name, tag = tag, quantity = quantity, quantityUnit = quantityUnit, expiryDate = LocalDate.now().plusDays(2)))
     }
 
     private fun waitForCompose() {

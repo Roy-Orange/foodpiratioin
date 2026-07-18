@@ -222,6 +222,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         addDictionaryValue("locations", value)
         updateForm { it.copy(location = value) }
     }
+    fun addAndSelectUnit(raw: String) {
+        val value = raw.trim(); if (value.isBlank()) return
+        addDictionaryValue("units", value)
+        updateForm { it.copy(quantityUnit = value) }
+    }
     fun removeCategory(value: String) {
         if (state.value.foods.any { it.tag == value }) return
         removeDictionaryValue("categories", value)
@@ -232,8 +237,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         removeDictionaryValue("locations", value)
         updateForm { if (it.location == value) it.copy(location = "") else it }
     }
+    fun removeUnit(value: String) {
+        if (state.value.foods.any { it.quantityUnit == value }) return
+        removeDictionaryValue("units", value)
+        updateForm { if (it.quantityUnit == value) it.copy(quantityUnit = "") else it }
+    }
     fun showFoodsUsingCategory(value: String) = showFoodsUsing(FoodFilter(tags = setOf(value))) { it.tag == value }
     fun showFoodsUsingLocation(value: String) = showFoodsUsing(FoodFilter(locations = setOf(value))) { it.location == value }
+    fun showFoodsUsingUnit(value: String) = showFoodsUsing(FoodFilter(quantityUnits = setOf(value))) { it.quantityUnit == value }
     private fun showFoodsUsing(filter: FoodFilter, matches: (FoodItem) -> Boolean) {
         val matching = state.value.foods.filter(matches)
         if (matching.isEmpty()) return
