@@ -39,6 +39,16 @@ android {
     packaging.resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
 }
 
+androidComponents {
+    onVariants(selector().all()) { variant ->
+        variant.outputs.forEach { output ->
+            (output as com.android.build.api.variant.impl.VariantOutputImpl).outputFileName.set(
+                output.versionName.map { version -> "foodpiration-$version.apk" }
+            )
+        }
+    }
+}
+
 room { schemaDirectory("$projectDir/schemas") }
 
 kapt {

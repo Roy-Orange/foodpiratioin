@@ -42,7 +42,7 @@ sdk.dir=D\:\\AndroidDev\\Sdk
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
 ```
 
-调试 APK 生成在 `app\build\outputs\apk\debug\app-debug.apk`。这是测试安装包，不适合作为长期正式签名版本分发。
+调试 APK 生成在 `app\build\outputs\apk\debug\foodpiration-版本号.apk`，例如 V0.4.0 对应 `foodpiration-0.4.0.apk`。这是测试安装包，不适合作为长期正式签名版本分发。
 
 ## 通知说明
 
