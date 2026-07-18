@@ -125,25 +125,23 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
 
 @Composable
 private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit, onTab: (AppTab) -> Unit, onClearSelection: () -> Unit, onSelectAll: () -> Unit) {
-    Column(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding()) {
-        Row(Modifier.fillMaxWidth().heightIn(min = 64.dp).padding(horizontal = 12.dp), verticalAlignment = Alignment.CenterVertically) {
-            when {
-                state.selectionMode -> {
-                    IconButton(onClearSelection) { Icon(Icons.Default.Close, "退出多选") }
-                    Text("已选择 ${state.selectedFoodIds.size} 项", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    TextButton(onSelectAll) { Text("全选") }
-                }
-                else -> {
-                    if (state.showForm || state.showSettings || state.detailFoodId != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
-                    else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(Icons.Default.Kitchen, "Foodpiration", tint = MaterialTheme.colorScheme.primary) }
-                    Text(when { state.showSettings -> "设置"; state.showForm -> if (state.form.editingId == 0L) "添加食品" else "编辑食品"; state.detailFoodId != null -> "食品详情"; else -> "Foodpiration" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (!state.showForm && !state.showSettings && state.detailFoodId == null) IconButton(onSettings) { Icon(Icons.Default.Settings, "设置") }
-                }
+    val home= !state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode
+    Row(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+        when {
+            state.selectionMode -> {
+                IconButton(onClearSelection) { Icon(Icons.Default.Close, "退出多选") }
+                Text("已选择 ${state.selectedFoodIds.size} 项", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                TextButton(onSelectAll) { Text("全选") }
             }
-        }
-        if (!state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode) PrimaryTabRow(state.tab.ordinal) {
-            Tab(state.tab == AppTab.INVENTORY, { onTab(AppTab.INVENTORY) }, text = { Text("库存") }, icon = { Icon(Icons.Default.Inventory2, null) })
-            Tab(state.tab == AppTab.HISTORY, { onTab(AppTab.HISTORY) }, text = { Text("记录") }, icon = { Icon(Icons.Default.History, null) })
+            home -> {
+                Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Icon(Icons.Default.Kitchen,"Foodpiration",tint=MaterialTheme.colorScheme.primary)}
+                Box(Modifier.weight(1f),contentAlignment=Alignment.Center){SingleChoiceSegmentedButtonRow(Modifier.width(168.dp)){AppTab.entries.forEachIndexed{index,tab->SegmentedButton(state.tab==tab,{onTab(tab)},SegmentedButtonDefaults.itemShape(index,AppTab.entries.size),icon={}){Text(if(tab==AppTab.INVENTORY)"库存" else "记录")}}}}
+                IconButton(onSettings){Icon(Icons.Default.Settings,"设置")}
+            }
+            else -> {
+                IconButton(onBack){Icon(Icons.AutoMirrored.Filled.ArrowBack,"返回")}
+                Text(when{state.showSettings->"设置";state.showForm->if(state.form.editingId==0L)"添加食品" else "编辑食品";else->"食品详情"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
+            }
         }
     }
 }

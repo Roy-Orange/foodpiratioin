@@ -40,7 +40,7 @@ class FoodpirationUiTest {
     @Test fun appStartsOnInventoryTab() {
         resetData()
         waitForCompose()
-        composeRule.onNodeWithText("Foodpiration").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("Foodpiration").assertIsDisplayed()
         composeRule.onAllNodesWithText("库存")[0].assertIsDisplayed()
         composeRule.onNodeWithText("还没有食品").assertIsDisplayed()
     }
@@ -171,7 +171,7 @@ class FoodpirationUiTest {
     private fun waitForCompose() {
         composeRule.waitUntil(timeoutMillis = 15_000) {
             runCatching {
-                composeRule.onAllNodesWithText("Foodpiration").fetchSemanticsNodes().isNotEmpty()
+                composeRule.onAllNodesWithContentDescription("Foodpiration").fetchSemanticsNodes().isNotEmpty()
             }.getOrDefault(false)
         }
     }
