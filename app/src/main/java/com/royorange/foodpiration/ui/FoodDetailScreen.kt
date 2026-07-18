@@ -27,7 +27,7 @@ fun FoodDetailScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDe
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
         Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
             Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                if (item.photoPath != null) PhotoPreview(item.photoPath) else FoodCategoryAvatar(item.tag)
+                if (item.photoPath != null) PhotoPreview(item.photoPath) else FoodCategoryAvatar(item.name,item.tag)
                 Text(item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
                 Text(detailStatus(item), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
                 if (item.customLabel != null) Surface(shape=RoundedCornerShape(8.dp),color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.padding(top=8.dp)){Text("🏷️ ${item.customLabel}",modifier=Modifier.padding(horizontal=12.dp,vertical=7.dp),style=MaterialTheme.typography.labelLarge)}

@@ -88,6 +88,16 @@ class FoodLogicTest {
         assertEquals(listOf(2L,1L,3L), foods.applyFilter(FoodFilter(sort=FoodSort.LABEL)).map { it.id })
     }
 
+    @Test fun `custom quantity units can filter foods`() {
+        val date = LocalDate.now().plusDays(5)
+        val foods = listOf(
+            FoodItem(id=1,name="牛奶",quantity="2",quantityUnit="提",expiryDate=date),
+            FoodItem(id=2,name="酸奶",quantity="3",quantityUnit="盒",expiryDate=date),
+            FoodItem(id=3,name="苹果",expiryDate=date),
+        )
+        assertEquals(listOf(1L),foods.applyFilter(FoodFilter(quantityUnits=setOf("提"))).map{it.id})
+    }
+
     @Test fun `discarded is a distinct terminal status`() {
         assertEquals(setOf(FoodStatus.ACTIVE, FoodStatus.CONSUMED, FoodStatus.DISCARDED), FoodStatus.entries.toSet())
     }
@@ -115,5 +125,19 @@ class FoodLogicTest {
         assertEquals(BigDecimal("0"), FoodQuantities.step("1", -1))
         assertEquals(null, FoodQuantities.step(null, 1))
         assertEquals("1.5", FoodQuantities.storageValue(BigDecimal("1.500")))
+    }
+
+    @Test fun `meal picker excludes the previous two results only when inventory exceeds three`() {
+        val date=LocalDate.now().plusDays(5)
+        val four=(1L..4L).map{FoodItem(id=it,name="食品$it",expiryDate=date)}
+        assertEquals(listOf(3L,4L),FoodPicker.candidates(four,listOf(1L,2L)).map{it.id})
+        assertEquals(listOf(1L,2L,3L),FoodPicker.candidates(four.take(3),listOf(1L,2L)).map{it.id})
+    }
+
+    @Test fun `meal picker gives expiring food higher weight`() {
+        val today=LocalDate.of(2026,7,18)
+        assertEquals(12,FoodPicker.expiryWeight(FoodItem(name="过期",expiryDate=today.minusDays(1)),today))
+        assertEquals(10,FoodPicker.expiryWeight(FoodItem(name="今天",expiryDate=today),today))
+        assertEquals(1,FoodPicker.expiryWeight(FoodItem(name="很久",expiryDate=today.plusDays(60)),today))
     }
 }

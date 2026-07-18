@@ -8,8 +8,8 @@ import kotlinx.coroutines.flow.Flow
 import java.time.LocalDate
 import java.util.UUID
 
-val DefaultFoodTags = listOf("零食", "饮料", "甜品", "水果", "蔬菜", "肉类", "冻货", "粉面")
-val DefaultFoodLocations = listOf("冰箱", "外面", "柜子", "其他")
+val DefaultFoodTags = listOf("零食", "饮料", "甜品", "水果", "蔬菜", "乳品", "配料", "调味料", "肉类", "冻货", "粉面")
+val DefaultFoodLocations = listOf("冰箱", "外面", "柜子")
 val DefaultQuantityUnits = listOf("个", "盒", "袋", "瓶", "罐", "kg", "g", "L", "ml")
 
 enum class ShelfLifeUnit(val label: String) { DAYS("天"), MONTHS("月"), YEARS("年") }

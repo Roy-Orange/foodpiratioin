@@ -30,8 +30,9 @@ import java.time.LocalDate
 fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDelete: (FoodItem) -> Unit, onZeroQuantity: (FoodItem) -> Unit) {
     val errorColor = MaterialTheme.colorScheme.error
     val primaryColor = MaterialTheme.colorScheme.primary
+    var showTodayMeal by remember { mutableStateOf(false) }
     LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 10.dp, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-        item { ExpiryOverview(state, vm) }
+        item { ExpiryOverview(state, vm) { showTodayMeal = true } }
         item { SearchAndFilters(state, vm) }
         if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, vm::openNew) { vm.clearFilters(false) } }
         else {
@@ -41,6 +42,7 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
             foodSection("更晚", state.laterFoods, primaryColor, state, vm, onDelete, onZeroQuantity)
         }
     }
+    if(showTodayMeal)TodayMealWheel(state,vm){showTodayMeal=false}
 }
 
 private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: String, foods: List<FoodItem>, color: Color, state: UiState, vm: MainViewModel, onDelete: (FoodItem) -> Unit, onZeroQuantity: (FoodItem) -> Unit) {
@@ -49,7 +51,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
     items(foods,key={it.uuid}) { item -> FoodSwipeCard(item, vm, onDelete, onZeroQuantity, state.selectionMode, item.id in state.selectedFoodIds, { vm.toggleSelection(item.id) }) }
 }
 
-@Composable private fun ExpiryOverview(state: UiState, vm: MainViewModel) {
+@Composable private fun ExpiryOverview(state: UiState, vm: MainViewModel, onTodayMeal:()->Unit) {
     val active=state.foods.filter{it.status==FoodStatus.ACTIVE};val today=LocalDate.now()
     val week=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..7};val month=active.count{FoodDates.daysBetween(today,it.expiryDate) in 8..30}
     Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(18.dp)) {
@@ -59,6 +61,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
             if(stacked)Column(verticalArrangement=Arrangement.spacedBy(6.dp)){OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.ALL)};OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.WEEK)};OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.MONTH)}}
             else Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.ALL)};OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.WEEK)};OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.MONTH)}}
         }
+        FilledTonalButton(onTodayMeal,Modifier.fillMaxWidth().padding(top=12.dp).heightIn(min=52.dp).testTag("today-meal"),enabled=active.isNotEmpty()){Icon(Icons.Default.Casino,null);Text(" 今天吃什么")}
     } }
 }
 
@@ -74,6 +77,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
             items(state.filter.tags.toList()){value->InputChip(true,{vm.toggleTag(value)},{Text(value)},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             items(state.filter.customLabels.toList()){value->InputChip(true,{vm.toggleCustomLabel(value)},{Text("🏷️ $value")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             items(state.filter.locations.toList()){value->InputChip(true,{vm.toggleLocation(value)},{Text(value)},trailingIcon={Icon(Icons.Default.Close,"移除")})}
+            items(state.filter.quantityUnits.toList()){value->InputChip(true,{vm.toggleQuantityUnit(value)},{Text("单位：$value")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             if(state.filter.sort!=FoodSort.EXPIRY)item{InputChip(true,{vm.setSort(FoodSort.EXPIRY)},{Text(if(state.filter.sort==FoodSort.NAME)"按名称" else "按标签")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             if(!state.filter.ascending)item{InputChip(true,{vm.setAscending(true)},{Text("由远到近")},trailingIcon={Icon(Icons.Default.Close,"移除")})};item{AssistChip({vm.clearFilters()},{Text("清除")})}
         }
@@ -92,6 +96,7 @@ private fun windowLabel(window:ExpiryWindow)=when(window){ExpiryWindow.ALL->"全
                 item { Text("类别",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.categories.forEach{tag->FilterChip(tag in state.filter.tags,{vm.toggleTag(tag)},{Text("${categoryEmoji(tag)} $tag")})}} }
                 if(state.customLabels.isNotEmpty()) item { Text("自定义标签",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.customLabels.forEach{label->FilterChip(label in state.filter.customLabels,{vm.toggleCustomLabel(label)},{Text("🏷️ $label")})}} }
                 item { Text("位置",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.locations.forEach{location->FilterChip(location in state.filter.locations,{vm.toggleLocation(location)},{Text(location)})}} }
+                item { Text("数量单位",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));Text("可在添加食品时直接输入自定义单位",style=MaterialTheme.typography.bodySmall,color=MaterialTheme.colorScheme.onSurfaceVariant);FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.quantityUnits.forEach{unit->FilterChip(unit in state.filter.quantityUnits,{vm.toggleQuantityUnit(unit)},{Text(unit)})}} }
                 item { Text("排序",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(state.filter.sort==FoodSort.EXPIRY&&state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(true)},{Text("到期由近到远")});FilterChip(state.filter.sort==FoodSort.EXPIRY&&!state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(false)},{Text("到期由远到近")});FilterChip(state.filter.sort==FoodSort.NAME,{vm.setSort(FoodSort.NAME)},{Text("按名称")});FilterChip(state.filter.sort==FoodSort.LABEL,{vm.setSort(FoodSort.LABEL)},{Text("按标签")})} }
             }
             HorizontalDivider()

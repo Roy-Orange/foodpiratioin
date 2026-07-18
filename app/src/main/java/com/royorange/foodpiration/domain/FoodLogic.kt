@@ -4,6 +4,7 @@ import com.royorange.foodpiration.data.*
 import java.time.LocalDate
 import java.time.temporal.ChronoUnit
 import java.math.BigDecimal
+import kotlin.random.Random
 
 enum class Urgency { EXPIRED, WEEK, MONTH, NORMAL }
 
@@ -53,11 +54,45 @@ object FoodQuantities {
     fun storageValue(value: BigDecimal): String = value.stripTrailingZeros().toPlainString()
 }
 
+object FoodPicker {
+    fun candidates(items: List<FoodItem>, previousIds: List<Long>): List<FoodItem> {
+        val active = items.filter { it.status == FoodStatus.ACTIVE }
+        if (active.size <= 3) return active
+        val excluded = previousIds.takeLast(2).toSet()
+        return active.filterNot { it.id in excluded }
+    }
+
+    fun expiryWeight(item: FoodItem, today: LocalDate = LocalDate.now()): Int {
+        val days = FoodDates.daysBetween(today, item.expiryDate)
+        return when {
+            days < 0 -> 12
+            days == 0 -> 10
+            days <= 3 -> 8
+            days <= 7 -> 6
+            days <= 30 -> 3
+            else -> 1
+        }
+    }
+
+    fun choose(items: List<FoodItem>, previousIds: List<Long>, today: LocalDate = LocalDate.now(), random: Random = Random.Default): FoodItem? {
+        val candidates = candidates(items, previousIds)
+        if (candidates.isEmpty()) return null
+        val weights = candidates.map { expiryWeight(it, today) }
+        var ticket = random.nextInt(weights.sum())
+        candidates.forEachIndexed { index, item ->
+            ticket -= weights[index]
+            if (ticket < 0) return item
+        }
+        return candidates.last()
+    }
+}
+
 data class FoodFilter(
     val query: String = "",
     val tags: Set<String> = emptySet(),
     val customLabels: Set<String> = emptySet(),
     val locations: Set<String> = emptySet(),
+    val quantityUnits: Set<String> = emptySet(),
     val ascending: Boolean = true,
     val window: ExpiryWindow = ExpiryWindow.ALL,
     val sort: FoodSort = FoodSort.EXPIRY,
@@ -71,6 +106,7 @@ fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence(
     .filter { filter.tags.isEmpty() || it.tag in filter.tags }
     .filter { filter.customLabels.isEmpty() || it.customLabel in filter.customLabels }
     .filter { filter.locations.isEmpty() || it.location in filter.locations }
+    .filter { filter.quantityUnits.isEmpty() || it.quantityUnit in filter.quantityUnits }
     .filter {
         val days = FoodDates.daysBetween(LocalDate.now(), it.expiryDate)
         when (filter.window) {

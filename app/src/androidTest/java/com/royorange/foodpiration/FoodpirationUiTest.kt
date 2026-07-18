@@ -8,9 +8,13 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onAllNodesWithTag
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
 import kotlinx.coroutines.runBlocking
@@ -80,6 +84,56 @@ class FoodpirationUiTest {
         composeRule.onNodeWithText("再次购买").performScrollTo().assertIsDisplayed()
     }
 
+    @Test fun inventoryAndHistoryCanSwitchByHorizontalSwipe() {
+        resetData()
+        waitForCompose()
+        composeRule.onNodeWithTag("main-pager").performTouchInput { swipeLeft() }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("暂无记录").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("暂无记录").assertIsDisplayed()
+        composeRule.onNodeWithTag("main-pager").performTouchInput { swipeRight() }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("还没有食品").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("还没有食品").assertIsDisplayed()
+    }
+
+    @Test fun todayMealButtonOpensWeightedWheel() {
+        resetData()
+        seedFood("转盘牛奶")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("today-meal").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("today-meal").performClick()
+        composeRule.onNodeWithTag("meal-wheel").assertIsDisplayed()
+        composeRule.onNodeWithText("临期食品拥有更高的转中机会").assertIsDisplayed()
+        composeRule.onNodeWithText("库存不超过 3 种：允许重复结果").assertIsDisplayed()
+    }
+
+    @Test fun customCategoryIsAddedAndRemainsAvailable() {
+        resetData()
+        waitForCompose()
+        composeRule.onNodeWithTag("add-food").performClick()
+        composeRule.onNodeWithTag("toggle-more").performClick()
+        composeRule.onNodeWithContentDescription("添加自定义类别").performScrollTo().performClick()
+        composeRule.onNodeWithTag("custom-choice-input").performTextInput("早餐专用")
+        composeRule.onNodeWithTag("confirm-custom-choice").performClick()
+        composeRule.onNodeWithTag("choice-早餐专用").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithText("放弃修改").performClick()
+        composeRule.onNodeWithTag("add-food").performClick()
+        composeRule.onNodeWithTag("toggle-more").performClick()
+        composeRule.onNodeWithTag("choice-早餐专用").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun usedCustomCategoryCannotBeDeletedAndCanBeOpened() {
+        resetData()
+        seedFood("标签保护测试", tag = "测试专用类别")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("标签保护测试").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("add-food").performClick()
+        composeRule.onNodeWithTag("toggle-more").performClick()
+        composeRule.onNodeWithTag("choice-测试专用类别").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithContentDescription("删除测试专用类别").performClick()
+        composeRule.onNodeWithText("无法删除类别").assertIsDisplayed()
+        composeRule.onNodeWithText("查看相关食品").performClick()
+        composeRule.onNodeWithText("标签保护测试").assertIsDisplayed()
+    }
+
     private fun app() = composeRule.activity.application as FoodpirationApplication
 
     private fun resetData() {
@@ -87,8 +141,8 @@ class FoodpirationUiTest {
         composeRule.waitForIdle()
     }
 
-    private fun seedFood(name: String, quantity: String? = null): Long = runBlocking {
-        app().repository.save(FoodItem(name = name, quantity = quantity, quantityUnit = quantity?.let { "盒" }, expiryDate = LocalDate.now().plusDays(2)))
+    private fun seedFood(name: String, quantity: String? = null, tag: String? = null): Long = runBlocking {
+        app().repository.save(FoodItem(name = name, tag = tag, quantity = quantity, quantityUnit = quantity?.let { "盒" }, expiryDate = LocalDate.now().plusDays(2)))
     }
 
     private fun waitForCompose() {

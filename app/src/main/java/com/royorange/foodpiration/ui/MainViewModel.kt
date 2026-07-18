@@ -33,9 +33,9 @@ data class UiState(
     val tab: AppTab = AppTab.INVENTORY, val showForm: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(),
     val form: FormState = FormState(), val formBaseline: FormState = FormState(), val isSaving: Boolean = false, val reminderTime: ReminderTime = ReminderTime(), val themeMode: AppThemeMode = AppThemeMode.SYSTEM, val selectedFoodIds: Set<Long> = emptySet(), val savedMessage: String? = null, val undoEventIds: List<Long> = emptyList(), val detailEvents: List<FoodEvent> = emptyList(), val customCategories: List<String> = emptyList(), val customLocations: List<String> = emptyList(), val customUnits: List<String> = emptyList(), val backup: BackupUiState = BackupUiState(),
 ) {
-    val categories get() = (customCategories + foods.sortedByDescending { it.createdAt }.mapNotNull { it.tag } + DefaultFoodTags).distinct()
+    val categories get() = (DefaultFoodTags + customCategories + foods.sortedByDescending { it.createdAt }.mapNotNull { it.tag }).distinct()
     val customLabels get() = foods.sortedByDescending { it.createdAt }.mapNotNull { it.customLabel }.distinct()
-    val locations get() = (customLocations + foods.sortedByDescending { it.createdAt }.mapNotNull { it.location } + DefaultFoodLocations).distinct()
+    val locations get() = (DefaultFoodLocations + customLocations + foods.sortedByDescending { it.createdAt }.mapNotNull { it.location }).distinct()
     val quantityUnits get() = (customUnits + foods.sortedByDescending { it.createdAt }.mapNotNull { it.quantityUnit } + DefaultQuantityUnits).distinct()
     val filteredFoods get() = foods.applyFilter(filter)
     val inventoryFoods get() = filteredFoods.filter { it.status == FoodStatus.ACTIVE }
@@ -46,7 +46,7 @@ data class UiState(
     val activeFoods get() = inventoryFoods.filterNot { it.expiryDate.isBefore(LocalDate.now()) }
     val consumedFoods get() = filteredFoods.filter { it.status == FoodStatus.CONSUMED }.sortedByDescending { it.consumedAt }
     val discardedFoods get() = filteredFoods.filter { it.status == FoodStatus.DISCARDED }.sortedByDescending { it.consumedAt }
-    val hasFilters get() = filter.query.isNotBlank() || filter.tags.isNotEmpty() || filter.customLabels.isNotEmpty() || filter.locations.isNotEmpty() || filter.window != ExpiryWindow.ALL || filter.sort != FoodSort.EXPIRY || !filter.ascending
+    val hasFilters get() = filter.query.isNotBlank() || filter.tags.isNotEmpty() || filter.customLabels.isNotEmpty() || filter.locations.isNotEmpty() || filter.quantityUnits.isNotEmpty() || filter.window != ExpiryWindow.ALL || filter.sort != FoodSort.EXPIRY || !filter.ascending
     val selectionMode get() = selectedFoodIds.isNotEmpty()
     val selectedFoods get() = foods.filter { it.id in selectedFoodIds }
     val detailFood get() = foods.firstOrNull { it.id == detailFoodId } ?: detailSnapshot?.takeIf { it.id == detailFoodId }
@@ -91,6 +91,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun toggleTag(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(tags = s.filter.tags.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun toggleCustomLabel(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(customLabels = s.filter.customLabels.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun toggleLocation(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(locations = s.filter.locations.toMutableSet().apply { if (!add(v)) remove(v) })) }
+    fun toggleQuantityUnit(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(quantityUnits = s.filter.quantityUnits.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun clearFilters(keepQuery: Boolean = true) = mutable.update { it.copy(filter = FoodFilter(query = if (keepQuery) it.filter.query else "")) }
     fun toggleSelection(id: Long) = mutable.update { state -> state.copy(selectedFoodIds = state.selectedFoodIds.toMutableSet().apply { if (!add(id)) remove(id) }) }
     fun clearSelection() = mutable.update { it.copy(selectedFoodIds = emptySet()) }
@@ -139,6 +140,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     repository.save(FoodItem(id=f.editingId, uuid=uuid, name=f.name.trim(), tag=f.tag.trim().ifBlank { null }, customLabel=f.customLabel.trim().ifBlank { null }, productionDate=f.productionDate, shelfLifeValue=f.shelfLifeValue.toIntOrNull(), shelfLifeUnit=f.shelfLifeUnit.takeIf { f.shelfLifeValue.isNotBlank() }, expiryDate=expiry!!, location=f.location.trim().ifBlank { null }, quantity=quantity?.stripTrailingZeros()?.toPlainString(), quantityUnit=f.quantityUnit.trim().ifBlank { null }, photoPath=photoPath, remindDay=f.remindDay, remindWeek=f.remindWeek, remindMonth=f.remindMonth, remindTwoMonths=f.remindTwoMonths, remindThreeMonths=f.remindThreeMonths, status=old?.status ?: FoodStatus.ACTIVE, createdAt=old?.createdAt ?: System.currentTimeMillis(), consumedAt=old?.consumedAt))
                     photos.deleteIfReplaced(old?.photoPath, photoPath)
                 }.onSuccess {
+                    if (f.quantityUnit.isNotBlank() && f.quantityUnit !in DefaultQuantityUnits) addDictionaryValue("units", f.quantityUnit)
                     val next = if (continueAdding) FormState(tag=f.tag, customLabel=f.customLabel, location=f.location, quantityUnit=f.quantityUnit, remindDay=f.remindDay, remindWeek=f.remindWeek, remindMonth=f.remindMonth) else FormState()
                     mutable.update { it.copy(showForm=continueAdding, form=next, formBaseline=next, savedMessage=if(continueAdding)"已保存 ${f.name.trim()}，可以继续添加" else "已保存 ${f.name.trim()}") }
                 }.onFailure { error ->
@@ -191,6 +193,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(themeMode = mode) }
     }
 
+    fun pickTodayMeal(): FoodItem? {
+        val history = appPreferences.getString("meal_picker_history", "").orEmpty().split(',').mapNotNull(String::toLongOrNull).takeLast(2)
+        val result = FoodPicker.choose(state.value.foods, history) ?: return null
+        appPreferences.edit().putString("meal_picker_history", (history + result.id).takeLast(2).joinToString(",")).apply()
+        return result
+    }
+
     private fun readDictionary(key: String): List<String> = appPreferences.getStringSet("dictionary_$key", emptySet()).orEmpty().sorted()
     fun addDictionaryValue(key: String, raw: String) {
         val value = raw.trim(); if (value.isBlank()) return
@@ -202,6 +211,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val values = readDictionary(key).filterNot { it == value }
         appPreferences.edit().putStringSet("dictionary_$key", values.toSet()).apply()
         updateDictionaries(key, values)
+    }
+    fun addAndSelectCategory(raw: String) {
+        val value = raw.trim(); if (value.isBlank()) return
+        addDictionaryValue("categories", value)
+        updateForm { it.copy(tag = value) }
+    }
+    fun addAndSelectLocation(raw: String) {
+        val value = raw.trim(); if (value.isBlank()) return
+        addDictionaryValue("locations", value)
+        updateForm { it.copy(location = value) }
+    }
+    fun removeCategory(value: String) {
+        if (state.value.foods.any { it.tag == value }) return
+        removeDictionaryValue("categories", value)
+        updateForm { if (it.tag == value) it.copy(tag = "") else it }
+    }
+    fun removeLocation(value: String) {
+        if (state.value.foods.any { it.location == value }) return
+        removeDictionaryValue("locations", value)
+        updateForm { if (it.location == value) it.copy(location = "") else it }
+    }
+    fun showFoodsUsingCategory(value: String) = showFoodsUsing(FoodFilter(tags = setOf(value))) { it.tag == value }
+    fun showFoodsUsingLocation(value: String) = showFoodsUsing(FoodFilter(locations = setOf(value))) { it.location == value }
+    private fun showFoodsUsing(filter: FoodFilter, matches: (FoodItem) -> Boolean) {
+        val matching = state.value.foods.filter(matches)
+        if (matching.isEmpty()) return
+        closeForm()
+        mutable.update { it.copy(tab = if (matching.any { food -> food.status == FoodStatus.ACTIVE }) AppTab.INVENTORY else AppTab.HISTORY, filter = filter) }
     }
     private fun updateDictionaries(key: String, values: List<String>) = mutable.update { state -> when (key) {
         "categories" -> state.copy(customCategories = values)

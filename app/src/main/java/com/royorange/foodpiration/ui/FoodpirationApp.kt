@@ -12,6 +12,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -39,6 +41,7 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
     var showMoveSheet by remember { mutableStateOf(false) }
     val formDirty = state.showForm && state.form.copy(error = null) != state.formBaseline.copy(error = null)
     val closeForm = { if (formDirty) confirmDiscardForm = true else viewModel.closeForm() }
+    val pagerState = rememberPagerState(initialPage = state.tab.ordinal, pageCount = { AppTab.entries.size })
 
     val backupPrefs = remember { context.getSharedPreferences("backup", android.content.Context.MODE_PRIVATE) }
     val chooseBackupFolder = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
@@ -51,6 +54,8 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(viewModel::inspectBackup) }
 
     LaunchedEffect(requestedFoodId) { requestedFoodId?.let(viewModel::openFood) }
+    LaunchedEffect(state.tab) { if (pagerState.currentPage != state.tab.ordinal) pagerState.animateScrollToPage(state.tab.ordinal) }
+    LaunchedEffect(pagerState) { snapshotFlow { pagerState.settledPage }.collect { page -> viewModel.selectTab(AppTab.entries[page]) } }
     LaunchedEffect(incomingBackupUri) { incomingBackupUri?.let { viewModel.inspectBackup(it); onIncomingBackupConsumed() } }
     LaunchedEffect(state.backup.shareUri) {
         state.backup.shareUri?.let { uri ->
@@ -66,7 +71,13 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
     }
     LaunchedEffect(state.savedMessage, state.backup.message) {
         (state.savedMessage ?: state.backup.message)?.let {
-            val result = snackbar.showSnackbar(it, actionLabel = if (state.undoEventIds.isNotEmpty()) "撤销" else null, withDismissAction = true)
+            val canUndo = state.undoEventIds.isNotEmpty()
+            val result = snackbar.showSnackbar(
+                message = it,
+                actionLabel = if (canUndo) "撤销" else null,
+                withDismissAction = canUndo,
+                duration = if (canUndo) SnackbarDuration.Long else SnackbarDuration.Short,
+            )
             if (result == SnackbarResult.ActionPerformed) viewModel.undoLastAction()
             if (state.savedMessage != null) viewModel.consumeSavedMessage() else viewModel.clearBackupMessage()
         }
@@ -95,8 +106,12 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
                 onQuickExport = { backupPrefs.getString("tree", null)?.let(Uri::parse)?.let(viewModel::exportBackup) ?: chooseBackupFolder.launch(null) },
                 onChooseExport = { chooseBackupFolder.launch(null) }, onShareExport = viewModel::shareBackup, onImport = { importBackup.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) })
             state.detailFoodId != null -> FoodDetailScreen(state, viewModel, Modifier.padding(padding), { pendingDelete = it })
-            state.tab == AppTab.INVENTORY -> InventoryScreen(state, viewModel, Modifier.padding(padding), { pendingDelete = it }, { zeroQuantityItem = it })
-            else -> HistoryScreen(state, viewModel, Modifier.padding(padding), onDelete = { pendingDelete = it })
+            else -> HorizontalPager(pagerState, Modifier.fillMaxSize().padding(padding).testTag("main-pager"), userScrollEnabled = !state.selectionMode) { page ->
+                when (AppTab.entries[page]) {
+                    AppTab.INVENTORY -> InventoryScreen(state, viewModel, Modifier.fillMaxSize(), { pendingDelete = it }, { zeroQuantityItem = it })
+                    AppTab.HISTORY -> HistoryScreen(state, viewModel, Modifier.fillMaxSize(), onDelete = { pendingDelete = it })
+                }
+            }
         }
     }
 
