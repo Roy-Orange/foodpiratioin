@@ -17,11 +17,15 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
+import com.royorange.foodpiration.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
@@ -37,8 +41,28 @@ fun categoryEmoji(tag:String?):String=when(tag){"零食"->"🍪";"饮料"->"🥤
 @Composable fun DateInput(label:String,value:LocalDate?,derived:Boolean,onPick:(LocalDate?)->Unit,onClear:()->Unit){OutlinedTextField(value?.let(::formatDate).orEmpty(),{},Modifier.fillMaxWidth().padding(top=6.dp),label={Text(if(derived)"$label（自动）" else label)},readOnly=true,enabled=!derived,trailingIcon={Row{if(value!=null&&!derived)IconButton(onClear){Icon(Icons.Default.Close,"清除")};if(!derived)IconButton({onPick(value)}){Icon(Icons.Default.CalendarMonth,"选择日期")}}},shape=RoundedCornerShape(14.dp))}
 @Composable fun ReminderSwitch(label:String,checked:Boolean,onChecked:(Boolean)->Unit){Row(Modifier.fillMaxWidth().heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Switch(checked,onChecked)}}
 
-@Composable fun PhotoThumb(path:String){val loaded by produceState(false to null as androidx.compose.ui.graphics.ImageBitmap?,path){value=true to withContext(Dispatchers.IO){android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()}};Box(Modifier.size(56.dp),contentAlignment=Alignment.Center){when{!loaded.first->CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp);loaded.second==null->Icon(Icons.Default.BrokenImage,"照片无法读取");else->Image(loaded.second!!,"食品照片",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}}}
-@Composable fun PhotoPreview(path:String){val loaded by produceState(false to null as androidx.compose.ui.graphics.ImageBitmap?,path){value=true to withContext(Dispatchers.IO){android.graphics.BitmapFactory.decodeFile(path)?.asImageBitmap()}};Box(Modifier.fillMaxWidth().height(180.dp),contentAlignment=Alignment.Center){when{!loaded.first->CircularProgressIndicator();loaded.second==null->Icon(Icons.Default.BrokenImage,"照片无法读取");else->Image(loaded.second!!,"食品照片预览",Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}}}
+private val photoCache = object : android.util.LruCache<String, ImageBitmap>(12 * 1024) {
+    override fun sizeOf(key: String, value: ImageBitmap): Int = (value.width * value.height * 4 / 1024).coerceAtLeast(1)
+}
+
+private fun decodeSampled(path: String, requestedWidth: Int, requestedHeight: Int): ImageBitmap? {
+    val cacheKey = "$path@$requestedWidth:$requestedHeight"
+    photoCache.get(cacheKey)?.let { return it }
+    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+    android.graphics.BitmapFactory.decodeFile(path, bounds)
+    if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null
+    var sample = 1
+    while (bounds.outWidth / (sample * 2) >= requestedWidth && bounds.outHeight / (sample * 2) >= requestedHeight) sample *= 2
+    val bitmap = android.graphics.BitmapFactory.decodeFile(path, android.graphics.BitmapFactory.Options().apply { inSampleSize = sample }) ?: return null
+    return bitmap.asImageBitmap().also { photoCache.put(cacheKey, it) }
+}
+
+@Composable private fun SampledPhoto(path:String,widthPx:Int,heightPx:Int,description:String,modifier:Modifier){
+    val loaded by produceState(false to null as ImageBitmap?,path,widthPx,heightPx){value=true to withContext(Dispatchers.IO){decodeSampled(path,widthPx,heightPx)}}
+    Box(modifier,contentAlignment=Alignment.Center){when{!loaded.first->CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp);loaded.second==null->Icon(Icons.Default.BrokenImage,stringResource(R.string.photo_unreadable));else->Image(loaded.second!!,description,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}}
+}
+@Composable fun PhotoThumb(path:String){val px=with(LocalDensity.current){56.dp.roundToPx()};SampledPhoto(path,px,px,stringResource(R.string.food_photo),Modifier.size(56.dp))}
+@Composable fun PhotoPreview(path:String){SampledPhoto(path,1080,540,stringResource(R.string.food_photo_preview),Modifier.fillMaxWidth().height(180.dp))}
 
 fun showDatePicker(context:android.content.Context,initial:LocalDate?,onDate:(LocalDate)->Unit){val date=initial?:LocalDate.now();DatePickerDialog(context,{_,year,month,day->onDate(LocalDate.of(year,month+1,day))},date.year,date.monthValue-1,date.dayOfMonth).show()}
 fun formatDate(date:LocalDate):String=date.format(DateTimeFormatter.ofLocalizedDate(FormatStyle.MEDIUM))

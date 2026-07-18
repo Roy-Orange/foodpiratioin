@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.platform.LocalDensity
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.domain.ExpiryWindow
@@ -54,10 +55,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
     Card(shape=RoundedCornerShape(24.dp),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(18.dp)) {
         Text("先吃什么？",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,color=MaterialTheme.colorScheme.onPrimaryContainer)
         Text("优先处理临期食品，减少浪费",color=MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha=.75f));Spacer(Modifier.height(14.dp))
-        Row(Modifier.fillMaxWidth(),horizontalArrangement=Arrangement.spacedBy(8.dp)) {
-            OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.ALL)}
-            OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.WEEK)}
-            OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.MONTH)}
+        BoxWithConstraints(Modifier.fillMaxWidth()) { val stacked=maxWidth<300.dp||LocalDensity.current.fontScale>=1.5f
+            if(stacked)Column(verticalArrangement=Arrangement.spacedBy(6.dp)){OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.ALL)};OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.WEEK)};OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.MONTH)}}
+            else Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.ALL)};OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.WEEK)};OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.MONTH)}}
         }
     } }
 }
@@ -83,13 +83,21 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
 
 private fun windowLabel(window:ExpiryWindow)=when(window){ExpiryWindow.ALL->"全部";ExpiryWindow.WEEK->"7 天内";ExpiryWindow.MONTH->"30 天内";ExpiryWindow.LATER->"30 天后"}
 
-@Composable private fun FilterSheet(state:UiState,vm:MainViewModel,onDismiss:()->Unit) { ModalBottomSheet(onDismiss) { Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=20.dp,vertical=8.dp)) {
-    Text("筛选与排序",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("到期时间",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ExpiryWindow.entries.forEach{value->FilterChip(value==state.filter.window,{vm.setWindow(value)},{Text(windowLabel(value))})}}
-    Text("类别",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.categories.forEach{tag->FilterChip(tag in state.filter.tags,{vm.toggleTag(tag)},{Text("${categoryEmoji(tag)} $tag")})}}
-    if(state.customLabels.isNotEmpty()){Text("自定义标签",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.customLabels.forEach{label->FilterChip(label in state.filter.customLabels,{vm.toggleCustomLabel(label)},{Text("🏷️ $label")})}}}
-    Text("位置",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.locations.forEach{location->FilterChip(location in state.filter.locations,{vm.toggleLocation(location)},{Text(location)})}}
-    Text("排序",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(state.filter.sort==FoodSort.EXPIRY&&state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(true)},{Text("到期由近到远")});FilterChip(state.filter.sort==FoodSort.EXPIRY&&!state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(false)},{Text("到期由远到近")});FilterChip(state.filter.sort==FoodSort.NAME,{vm.setSort(FoodSort.NAME)},{Text("按名称")});FilterChip(state.filter.sort==FoodSort.LABEL,{vm.setSort(FoodSort.LABEL)},{Text("按标签")})}
-    Row(Modifier.fillMaxWidth().padding(vertical=18.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){OutlinedButton({vm.clearFilters(false)},Modifier.weight(1f)){Text("全部清除")};Button(onDismiss,Modifier.weight(1f)){Text("查看结果")}}
-} } }
+@Composable private fun FilterSheet(state:UiState,vm:MainViewModel,onDismiss:()->Unit) {
+    ModalBottomSheet(onDismiss) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).navigationBarsPadding()) {
+            Text("筛选与排序",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.padding(horizontal=20.dp,vertical=8.dp))
+            LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(horizontal=20.dp,vertical=4.dp)) {
+                item { Text("到期时间",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ExpiryWindow.entries.forEach{value->FilterChip(value==state.filter.window,{vm.setWindow(value)},{Text(windowLabel(value))})}} }
+                item { Text("类别",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.categories.forEach{tag->FilterChip(tag in state.filter.tags,{vm.toggleTag(tag)},{Text("${categoryEmoji(tag)} $tag")})}} }
+                if(state.customLabels.isNotEmpty()) item { Text("自定义标签",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.customLabels.forEach{label->FilterChip(label in state.filter.customLabels,{vm.toggleCustomLabel(label)},{Text("🏷️ $label")})}} }
+                item { Text("位置",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.locations.forEach{location->FilterChip(location in state.filter.locations,{vm.toggleLocation(location)},{Text(location)})}} }
+                item { Text("排序",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(state.filter.sort==FoodSort.EXPIRY&&state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(true)},{Text("到期由近到远")});FilterChip(state.filter.sort==FoodSort.EXPIRY&&!state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(false)},{Text("到期由远到近")});FilterChip(state.filter.sort==FoodSort.NAME,{vm.setSort(FoodSort.NAME)},{Text("按名称")});FilterChip(state.filter.sort==FoodSort.LABEL,{vm.setSort(FoodSort.LABEL)},{Text("按标签")})} }
+            }
+            HorizontalDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal=20.dp,vertical=12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){OutlinedButton({vm.clearFilters(false)},Modifier.weight(1f)){Text("全部清除")};Button(onDismiss,Modifier.weight(1f)){Text("查看结果")}}
+        }
+    }
+}
 
 @Composable private fun EmptyState(filtered:Boolean,onAdd:()->Unit,onClear:()->Unit){Column(Modifier.fillMaxWidth().padding(vertical=64.dp),horizontalAlignment=Alignment.CenterHorizontally){Icon(if(filtered)Icons.Default.FilterAltOff else Icons.Default.Inventory2,null,Modifier.size(54.dp),tint=MaterialTheme.colorScheme.primary.copy(alpha=.55f));Text(if(filtered)"没有符合当前筛选的食品" else "还没有食品",modifier=Modifier.padding(top=10.dp),color=MaterialTheme.colorScheme.onSurfaceVariant);if(filtered)OutlinedButton(onClear,Modifier.padding(top=14.dp)){Text("清除筛选")}else Button(onAdd,Modifier.padding(top=14.dp).testTag("add-food")){Icon(Icons.Default.Add,null);Text(" 添加食品")}}}

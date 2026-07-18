@@ -17,7 +17,31 @@ import org.junit.runner.RunWith
 class DatabaseMigrationTest {
     private val context get() = InstrumentationRegistry.getInstrumentation().targetContext
 
-    @After fun cleanup() { context.deleteDatabase(DB_NAME) }
+    @After fun cleanup() { context.deleteDatabase(DB_NAME); context.deleteDatabase(DB_CHAIN_NAME) }
+
+    @Test fun migrate1Through4PreservesFoodAndBuildsCompleteSchema() {
+        context.deleteDatabase(DB_CHAIN_NAME)
+        val legacy = FrameworkSQLiteOpenHelperFactory().create(SupportSQLiteOpenHelper.Configuration.builder(context).name(DB_CHAIN_NAME).callback(object : SupportSQLiteOpenHelper.Callback(1) {
+            override fun onCreate(db: SupportSQLiteDatabase) {
+                db.execSQL("""CREATE TABLE foods (id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, name TEXT NOT NULL, type TEXT, productionDate TEXT, shelfLifeValue INTEGER, shelfLifeUnit TEXT, expiryDate TEXT NOT NULL, location TEXT, remindDay INTEGER NOT NULL, remindWeek INTEGER NOT NULL, remindMonth INTEGER NOT NULL, remindTwoMonths INTEGER NOT NULL, remindThreeMonths INTEGER NOT NULL, status TEXT NOT NULL, createdAt INTEGER NOT NULL, updatedAt INTEGER NOT NULL, consumedAt INTEGER)""")
+                db.execSQL("""INSERT INTO foods (name,type,expiryDate,remindDay,remindWeek,remindMonth,remindTwoMonths,remindThreeMonths,status,createdAt,updatedAt) VALUES ('legacy','DRINK','2026-08-01',1,1,0,0,0,'ACTIVE',1,1)""")
+            }
+            override fun onUpgrade(db: SupportSQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+        }).build())
+        legacy.writableDatabase
+        legacy.close()
+
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, DB_CHAIN_NAME)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .allowMainThreadQueries().build()
+        try {
+            val food = runBlocking { database.foodDao().getAll().single() }
+            assertEquals("legacy", food.name)
+            assertEquals("饮料", food.tag)
+            assertEquals(36, food.uuid.length)
+            database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM food_events").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)) }
+        } finally { database.close() }
+    }
 
     @Test fun migrate3To4PreservesFoodAndAddsLabelsAndEvents() {
         context.deleteDatabase(DB_NAME)
@@ -50,5 +74,8 @@ class DatabaseMigrationTest {
         }
     }
 
-    companion object { private const val DB_NAME = "migration-v3-v4" }
+    companion object {
+        private const val DB_NAME = "migration-v3-v4"
+        private const val DB_CHAIN_NAME = "migration-v1-v4"
+    }
 }

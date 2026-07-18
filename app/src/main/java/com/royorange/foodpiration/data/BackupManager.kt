@@ -13,6 +13,7 @@ import java.io.File
 import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import java.util.zip.ZipEntry
 import java.util.zip.ZipInputStream
 import java.util.zip.ZipOutputStream
@@ -24,9 +25,9 @@ class BackupManager(private val context: Context, private val repository: FoodRe
     suspend fun export(treeUri: Uri): String = withContext(Dispatchers.IO) {
         val foods = repository.getAll()
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
-        val root = DocumentFile.fromTreeUri(context, treeUri) ?: error("无法访问所选目录")
-        val file = root.createFile("application/zip", "Foodpiration-backup-$stamp.zip") ?: error("无法创建备份文件")
-        context.contentResolver.openOutputStream(file.uri, "w")!!.use { output -> writeBackup(output, foods) }
+        val root = DocumentFile.fromTreeUri(context, treeUri) ?: error("Cannot access selected directory")
+        val file = root.createFile("application/zip", "Foodpiration-backup-$stamp.zip") ?: error("Cannot create backup")
+        context.contentResolver.openOutputStream(file.uri, "w")!!.use { writeBackup(it, foods) }
         file.name ?: "Foodpiration backup"
     }
 
@@ -42,87 +43,152 @@ class BackupManager(private val context: Context, private val repository: FoodRe
 
     private fun writeBackup(output: OutputStream, foods: List<FoodItem>) {
         ZipOutputStream(output).use { zip ->
-            val photos = foods.mapNotNull { it.photoPath }.map(::File).filter(File::isFile)
+            val photos = foods.mapNotNull { food -> food.photoPath?.let(::File)?.takeIf(File::isFile)?.let { food to it } }
             val manifest = JSONObject().apply {
                 put("formatVersion", FORMAT_VERSION); put("exportedAt", LocalDateTime.now().toString())
                 put("foodCount", foods.size); put("photoCount", photos.size)
             }
             zip.putNextEntry(ZipEntry("manifest.json")); zip.write(manifest.toString().toByteArray()); zip.closeEntry()
             zip.putNextEntry(ZipEntry("foods.json")); zip.write(toJson(foods).toString().toByteArray()); zip.closeEntry()
-            foods.forEach { food ->
-                val photo = food.photoPath?.let(::File)?.takeIf(File::isFile) ?: return@forEach
-                zip.putNextEntry(ZipEntry("photos/${food.uuid}.${photo.extension.ifBlank { "jpg" }}"))
+            photos.forEach { (food, photo) ->
+                zip.putNextEntry(ZipEntry("photos/${food.uuid}.${safeExtension(photo.extension)}"))
                 photo.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
             }
         }
     }
 
     suspend fun inspect(uri: Uri): BackupSummary = withContext(Dispatchers.IO) {
-        val entries = readZip(uri, false)
-        val manifest = JSONObject(entries["manifest.json"]?.decodeToString() ?: error("缺少 manifest.json"))
-        val version = manifest.getInt("formatVersion")
-        require(version in 1..FORMAT_VERSION) { "不支持的备份版本 $version" }
-        BackupSummary(version, manifest.getInt("foodCount"), manifest.optInt("photoCount"), manifest.getString("exportedAt"))
+        val parsed = parseAndStage(uri)
+        try { parsed.summary } finally { parsed.stagingDir.deleteRecursively() }
     }
 
     suspend fun restore(uri: Uri, mode: RestoreMode): Int = withContext(Dispatchers.IO) {
-        val entries = readZip(uri, true)
-        val manifest = JSONObject(entries["manifest.json"]?.decodeToString() ?: error("缺少 manifest.json"))
-        require(manifest.getInt("formatVersion") in 1..FORMAT_VERSION) { "不支持的备份版本" }
-        val foods = fromJson(JSONArray(entries["foods.json"]?.decodeToString() ?: error("缺少 foods.json"))).map { food ->
-            val photoEntry = entries.keys.firstOrNull { it.startsWith("photos/${food.uuid}.") }
-            if (photoEntry == null) food.copy(photoPath = null) else {
-                val extension = photoEntry.substringAfterLast('.', "jpg")
-                val target = File(context.filesDir, "food_photos/${food.uuid}.$extension")
-                target.parentFile?.mkdirs(); target.writeBytes(entries.getValue(photoEntry)); food.copy(photoPath = target.absolutePath)
+        val parsed = parseAndStage(uri)
+        val promoted = mutableListOf<File>()
+        try {
+            val localByUuid = repository.getAll().associateBy { it.uuid }
+            val winners = parsed.foods.filter { incoming ->
+                mode == RestoreMode.REPLACE || localByUuid[incoming.uuid]?.let { incoming.updatedAt > it.updatedAt } != false
             }
-        }
-        if (mode == RestoreMode.REPLACE) repository.replaceAll(foods) else repository.merge(foods)
-        foods.size
-    }
-
-    private fun readZip(uri: Uri, includePhotos: Boolean): Map<String, ByteArray> {
-        val result = mutableMapOf<String, ByteArray>()
-        val seen = mutableSetOf<String>()
-        var total = 0L
-        var entryCount = 0
-        context.contentResolver.openInputStream(uri)!!.use { input ->
-            ZipInputStream(input).use { zip ->
-                while (true) {
-                    val entry = zip.nextEntry ?: break
-                    entryCount++
-                    require(entryCount <= MAX_ENTRIES) { "备份包含过多文件" }
-                    val name = entry.name.replace('\\', '/')
-                    require(!name.startsWith('/') && ".." !in name.split('/')) { "备份包含不安全路径" }
-                    require(!entry.isDirectory) { "备份不应包含目录条目" }
-                    require(seen.add(name)) { "备份包含重复文件：$name" }
-                    val isPhoto = name.startsWith("photos/") && name.removePrefix("photos/").let { it.isNotBlank() && '/' !in it }
-                    require(name == "manifest.json" || name == "foods.json" || isPhoto) { "备份包含未知文件：$name" }
-                    if (name == "manifest.json" || name == "foods.json" || includePhotos && isPhoto) {
-                        val bytes = readEntry(zip); total += bytes.size
-                        require(total <= MAX_UNCOMPRESSED) { "备份解压后过大" }
-                        result[name] = bytes
-                    }
-                    zip.closeEntry()
+            val photoDirectory = File(context.filesDir, "food_photos").apply { mkdirs() }
+            val token = UUID.randomUUID().toString()
+            val restoredByUuid = winners.associate { food ->
+                val staged = parsed.photos[food.uuid]
+                val newPath = staged?.let {
+                    val target = File(photoDirectory, "${food.uuid}-restore-$token.${safeExtension(it.extension)}")
+                    it.copyTo(target, overwrite = false)
+                    promoted += target
+                    target.absolutePath
                 }
+                food.uuid to food.copy(photoPath = newPath)
             }
+            val restored = parsed.foods.map { restoredByUuid[it.uuid] ?: it }
+            if (mode == RestoreMode.REPLACE) repository.replaceAll(restored) else repository.merge(restored)
+
+            val oldPaths = if (mode == RestoreMode.REPLACE) localByUuid.values.mapNotNull { it.photoPath }
+            else winners.mapNotNull { localByUuid[it.uuid]?.photoPath }
+            val retained = restoredByUuid.values.mapNotNullTo(mutableSetOf()) { it.photoPath }
+            oldPaths.filterNot { it in retained }.forEach { File(it).delete() }
+            parsed.foods.size
+        } catch (error: Throwable) {
+            promoted.forEach(File::delete)
+            throw error
+        } finally {
+            parsed.stagingDir.deleteRecursively()
         }
-        return result
     }
 
-    private fun readEntry(zip: ZipInputStream): ByteArray {
+    private data class ParsedBackup(
+        val summary: BackupSummary,
+        val foods: List<FoodItem>,
+        val photos: Map<String, File>,
+        val stagingDir: File,
+    )
+
+    /** Reads metadata into bounded memory and streams photos to a disposable directory. */
+    private fun parseAndStage(uri: Uri): ParsedBackup {
+        val staging = File(context.cacheDir, "restore-${UUID.randomUUID()}").apply { mkdirs() }
+        try {
+            var manifestBytes: ByteArray? = null
+            var foodsBytes: ByteArray? = null
+            val photos = mutableMapOf<String, File>()
+            val seen = mutableSetOf<String>()
+            var total = 0L
+            var count = 0
+            context.contentResolver.openInputStream(uri)?.use { input ->
+                ZipInputStream(input).use { zip ->
+                    while (true) {
+                        val entry = zip.nextEntry ?: break
+                        count++
+                        require(count <= MAX_ENTRIES) { "Backup contains too many entries" }
+                        val name = entry.name.replace('\\', '/')
+                        require(!entry.isDirectory && !name.startsWith('/') && ".." !in name.split('/')) { "Unsafe backup entry" }
+                        require(seen.add(name)) { "Duplicate backup entry: $name" }
+                        val photoName = name.removePrefix("photos/")
+                        val isPhoto = name.startsWith("photos/") && photoName.isNotBlank() && '/' !in photoName
+                        require(name == "manifest.json" || name == "foods.json" || isPhoto) { "Unknown backup entry: $name" }
+                        when (name) {
+                            "manifest.json" -> manifestBytes = readMetadata(zip, MAX_METADATA_BYTES).also { total += it.size }
+                            "foods.json" -> foodsBytes = readMetadata(zip, MAX_METADATA_BYTES).also { total += it.size }
+                            else -> {
+                                val uuidText = photoName.substringBeforeLast('.', "")
+                                require(isCanonicalUuid(uuidText)) { "Invalid photo UUID" }
+                                require(uuidText !in photos) { "Multiple photos for UUID $uuidText" }
+                                val extension = safeExtension(photoName.substringAfterLast('.', "jpg"))
+                                val target = File(staging, "$uuidText.$extension")
+                                total += copyEntry(zip, target)
+                                photos[uuidText] = target
+                            }
+                        }
+                        require(total <= MAX_UNCOMPRESSED) { "Backup is too large when expanded" }
+                        zip.closeEntry()
+                    }
+                }
+            } ?: error("Cannot read backup")
+
+            val manifest = JSONObject(manifestBytes?.decodeToString() ?: error("Missing manifest.json"))
+            val version = manifest.getInt("formatVersion")
+            require(version in 1..FORMAT_VERSION) { "Unsupported backup version $version" }
+            val summary = BackupSummary(version, manifest.getInt("foodCount"), manifest.getInt("photoCount"), manifest.getString("exportedAt"))
+            require(summary.foodCount >= 0 && summary.photoCount >= 0) { "Invalid manifest counts" }
+            val foods = fromJson(JSONArray(foodsBytes?.decodeToString() ?: error("Missing foods.json")))
+            require(foods.size == summary.foodCount) { "Manifest foodCount does not match foods.json" }
+            require(photos.size == summary.photoCount) { "Manifest photoCount does not match ZIP photos" }
+            val uuids = mutableSetOf<String>()
+            foods.forEach { require(isCanonicalUuid(it.uuid)) { "Invalid food UUID" }; require(uuids.add(it.uuid)) { "Duplicate food UUID" } }
+            require(photos.keys.all { it in uuids }) { "Backup contains a photo without a food" }
+            return ParsedBackup(summary, foods, photos, staging)
+        } catch (error: Throwable) {
+            staging.deleteRecursively()
+            throw error
+        }
+    }
+
+    private fun readMetadata(zip: ZipInputStream, limit: Long): ByteArray {
         val output = ByteArrayOutputStream()
+        copyBounded(zip, limit) { bytes, count -> output.write(bytes, 0, count) }
+        return output.toByteArray()
+    }
+
+    private fun copyEntry(zip: ZipInputStream, target: File): Long = target.outputStream().use { output ->
+        copyBounded(zip, MAX_ENTRY_UNCOMPRESSED) { bytes, count -> output.write(bytes, 0, count) }
+    }
+
+    private inline fun copyBounded(zip: ZipInputStream, limit: Long, write: (ByteArray, Int) -> Unit): Long {
         val buffer = ByteArray(DEFAULT_BUFFER_SIZE)
         var size = 0L
         while (true) {
             val count = zip.read(buffer)
             if (count < 0) break
             size += count
-            require(size <= MAX_ENTRY_UNCOMPRESSED) { "备份中的单个文件过大" }
-            output.write(buffer, 0, count)
+            require(size <= limit) { "Backup entry is too large" }
+            write(buffer, count)
         }
-        return output.toByteArray()
+        return size
     }
+
+    private fun safeExtension(raw: String): String = raw.lowercase().takeIf { it.matches(Regex("[a-z0-9]{1,8}")) } ?: "jpg"
+    private fun isCanonicalUuid(raw: String): Boolean = runCatching { UUID.fromString(raw).toString() == raw.lowercase() }.getOrDefault(false)
 
     private fun toJson(foods: List<FoodItem>) = JSONArray().apply { foods.forEach { f -> put(JSONObject().apply {
         put("uuid", f.uuid); put("name", f.name); putNullable("tag", f.tag); putNullable("customLabel", f.customLabel); putNullable("productionDate", f.productionDate?.toString())
@@ -148,6 +214,7 @@ class BackupManager(private val context: Context, private val repository: FoodRe
     companion object {
         const val FORMAT_VERSION = 3
         const val MAX_ENTRIES = 1_000
+        const val MAX_METADATA_BYTES = 8L * 1024 * 1024
         const val MAX_ENTRY_UNCOMPRESSED = 64L * 1024 * 1024
         const val MAX_UNCOMPRESSED = 250L * 1024 * 1024
         const val SHARE_CACHE_MAX_AGE = 24L * 60 * 60 * 1_000

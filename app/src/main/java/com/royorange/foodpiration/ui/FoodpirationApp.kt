@@ -10,6 +10,8 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -18,6 +20,7 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
@@ -26,8 +29,7 @@ import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.data.RestoreMode
 
 @Composable
-fun FoodpirationApp(viewModel: MainViewModel, requestedFoodId: Long? = null, incomingBackupUri: Uri? = null, onIncomingBackupConsumed: () -> Unit = {}) {
-    val state by viewModel.state.collectAsState()
+fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: Long? = null, incomingBackupUri: Uri? = null, onIncomingBackupConsumed: () -> Unit = {}) {
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     var confirmDiscardForm by remember { mutableStateOf(false) }
@@ -35,8 +37,7 @@ fun FoodpirationApp(viewModel: MainViewModel, requestedFoodId: Long? = null, inc
     var zeroQuantityItem by remember { mutableStateOf<FoodItem?>(null) }
     var batchStatus by remember { mutableStateOf<FoodStatus?>(null) }
     var showMoveSheet by remember { mutableStateOf(false) }
-    val formBaseline = remember(state.showForm, state.form.editingId) { state.form.copy(error = null) }
-    val formDirty = state.showForm && state.form.copy(error = null) != formBaseline
+    val formDirty = state.showForm && state.form.copy(error = null) != state.formBaseline.copy(error = null)
     val closeForm = { if (formDirty) confirmDiscardForm = true else viewModel.closeForm() }
 
     val backupPrefs = remember { context.getSharedPreferences("backup", android.content.Context.MODE_PRIVATE) }
@@ -80,7 +81,7 @@ fun FoodpirationApp(viewModel: MainViewModel, requestedFoodId: Long? = null, inc
         topBar = { AppTopBar(state, { when { state.showForm -> closeForm(); state.showSettings -> viewModel.closeSettings(); else -> viewModel.closeDetails() } }, viewModel::openSettings, viewModel::selectTab, viewModel::clearSelection, viewModel::selectAllCurrent) },
         bottomBar = {
             when {
-                state.showForm -> SaveBar(state.form.editingId != 0L, { viewModel.save() }, { viewModel.save(true) })
+                state.showForm -> SaveBar(state.form.editingId != 0L, state.isSaving, { viewModel.save() }, { viewModel.save(true) })
                 state.selectionMode -> SelectionBar({ batchStatus = FoodStatus.CONSUMED }, { batchStatus = FoodStatus.DISCARDED }, { showMoveSheet = true })
             }
         },
@@ -132,11 +133,11 @@ private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit
     }
 }
 
-@Composable private fun SaveBar(editing: Boolean, onSave: () -> Unit, onSaveAndContinue: () -> Unit) { Surface(shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) { if(!editing)OutlinedButton(onSaveAndContinue,Modifier.weight(1f).height(54.dp)){Text("保存并继续")};Button(onSave,Modifier.weight(1f).height(54.dp)){Icon(Icons.Default.Save,null);Text(if(editing)"  保存修改" else "  保存")}} } }
+@Composable private fun SaveBar(editing: Boolean, saving: Boolean, onSave: () -> Unit, onSaveAndContinue: () -> Unit) { Surface(shadowElevation = 10.dp) { BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)) { val stacked=!editing&&(maxWidth<320.dp||LocalDensity.current.fontScale>=1.3f);if(stacked)Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onSaveAndContinue,Modifier.fillMaxWidth().heightIn(min=54.dp),enabled=!saving){Text("保存并继续")};Button(onSave,Modifier.fillMaxWidth().heightIn(min=54.dp),enabled=!saving){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else "  保存")}}else Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){if(!editing)OutlinedButton(onSaveAndContinue,Modifier.weight(1f).heightIn(min=54.dp),enabled=!saving){Text("保存并继续")};Button(onSave,Modifier.weight(1f).heightIn(min=54.dp),enabled=!saving){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else if(editing)"  保存修改" else "  保存")}}} } }
 @Composable private fun SelectionBar(onConsume: () -> Unit, onDiscard: () -> Unit, onMove: () -> Unit) { Surface(shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) { TextButton(onConsume) { Icon(Icons.Default.Done, null); Text(" 吃完") }; TextButton(onDiscard, modifier = Modifier.testTag("batch-discard")) { Icon(Icons.Default.DeleteSweep, null); Text(" 丢弃") }; TextButton(onMove) { Icon(Icons.Default.Place, null); Text(" 移动") } } } }
 
 @Composable private fun ConfirmDeleteDialog(item: FoodItem, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(dismiss, title = { Text("永久删除 ${item.name}？") }, text = { Text("删除后无法恢复。") }, confirmButton = { TextButton(confirm) { Text("删除", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
 @Composable private fun ZeroQuantityDialog(item: FoodItem, dismiss: () -> Unit, consume: () -> Unit, discard: () -> Unit) { AlertDialog(dismiss, title = { Text("${item.name} 数量已归零") }, text = { Text("请选择这件食品的处理结果。") }, confirmButton = { TextButton(consume) { Text("已吃完") } }, dismissButton = { Row { TextButton(dismiss) { Text("取消") }; TextButton(discard) { Text("已丢弃", color = MaterialTheme.colorScheme.error) } } }) }
 @Composable private fun BatchStatusDialog(count: Int, status: FoodStatus, dismiss: () -> Unit, confirm: () -> Unit) { val action=if(status==FoodStatus.CONSUMED)"标记为已吃完" else "标记为已丢弃"; AlertDialog(dismiss, title = { Text("$action？") }, text = { Text("将对已选择的 $count 件食品执行此操作。") }, confirmButton = { TextButton(confirm, modifier = Modifier.testTag("confirm-batch")) { Text("确认") } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
-@Composable private fun MoveLocationSheet(locations: List<String>, dismiss: () -> Unit, select: (String?) -> Unit) { ModalBottomSheet(dismiss) { Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(20.dp)) { Text("移动到", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold); TextButton({ select(null) }, Modifier.fillMaxWidth()) { Text("未指定位置") }; locations.forEach { location -> TextButton({ select(location) }, Modifier.fillMaxWidth()) { Text(location) } } } } }
+@Composable private fun MoveLocationSheet(locations: List<String>, dismiss: () -> Unit, select: (String?) -> Unit) { ModalBottomSheet(dismiss) { Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding()) { Text("移动到", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,modifier=Modifier.padding(horizontal=20.dp,vertical=12.dp));LazyColumn(Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=20.dp,vertical=4.dp)){item{TextButton({select(null)},Modifier.fillMaxWidth()){Text("未指定位置")}};items(locations){location->TextButton({select(location)},Modifier.fillMaxWidth()){Text(location)}}} } } }
 @Composable private fun BackupDialog(exportedAt: String, foodCount: Int, photoCount: Int, busy: Boolean, dismiss: () -> Unit, replace: () -> Unit, merge: () -> Unit) { AlertDialog({ if(!busy)dismiss() }, title={Text("导入备份")}, text={Column{Text("导出时间：$exportedAt\n食品：$foodCount 条\n照片：$photoCount 张\n\n请选择恢复方式。");if(busy)LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=16.dp))}}, confirmButton={TextButton(replace,enabled=!busy){Text("覆盖当前数据")}}, dismissButton={Row{TextButton(dismiss,enabled=!busy){Text("取消")};TextButton(merge,enabled=!busy){Text("合并")}}}) }

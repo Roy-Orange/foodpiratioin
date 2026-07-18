@@ -63,8 +63,18 @@ class FoodRepository(private val database: AppDatabase) {
     suspend fun undo(eventIds: List<Long>): Int = database.withTransaction {
         if (eventIds.isEmpty()) return@withTransaction 0
         val events = eventDao.getByIds(eventIds)
+        val undone = mutableListOf<Long>()
         events.forEach { event ->
             val current = foodDao.getById(event.foodId) ?: return@forEach
+            val stillMatchesAction = when (event.type) {
+                FoodEventType.CONSUMED, FoodEventType.DISCARDED, FoodEventType.RESTORED ->
+                    event.newStatus?.let(FoodStatus::valueOf) == current.status
+                FoodEventType.MOVED -> event.newLocation == current.location
+                else -> false
+            }
+            // Do not silently overwrite an edit or a later action performed after
+            // the snackbar was shown.
+            if (!stillMatchesAction) return@forEach
             val restored = when (event.type) {
                 FoodEventType.CONSUMED, FoodEventType.DISCARDED, FoodEventType.RESTORED -> current.copy(
                     status = event.previousStatus?.let(FoodStatus::valueOf) ?: current.status,
@@ -76,9 +86,10 @@ class FoodRepository(private val database: AppDatabase) {
                 else -> current
             }
             foodDao.update(restored)
+            undone += event.id
         }
-        eventDao.deleteByIds(events.map(FoodEvent::id))
-        events.size
+        if (undone.isNotEmpty()) eventDao.deleteByIds(undone)
+        undone.size
     }
 
     suspend fun claimReminderDeliveries(foodId: Long, stages: List<ReminderStage>): List<ReminderStage> =

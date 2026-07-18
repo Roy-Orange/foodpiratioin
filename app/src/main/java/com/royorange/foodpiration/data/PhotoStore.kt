@@ -5,6 +5,7 @@ import android.net.Uri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
+import java.util.UUID
 
 class PhotoStore(private val context: Context) {
     private val directory = File(context.filesDir, "food_photos")
@@ -12,7 +13,7 @@ class PhotoStore(private val context: Context) {
     suspend fun import(uri: Uri, previousPath: String?): String = withContext(Dispatchers.IO) {
         directory.mkdirs()
         discardPendingInternal(previousPath)
-        val target = File(directory, "pending-${System.currentTimeMillis()}.jpg")
+        val target = File(directory, "pending-${UUID.randomUUID()}.jpg")
         context.contentResolver.openInputStream(uri)?.use { input -> target.outputStream().use(input::copyTo) }
             ?: error("无法读取所选照片")
         target.absolutePath
