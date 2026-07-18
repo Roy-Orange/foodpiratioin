@@ -22,6 +22,7 @@ import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.domain.ExpiryWindow
 import com.royorange.foodpiration.domain.FoodDates
+import com.royorange.foodpiration.domain.FoodSort
 import java.time.LocalDate
 
 @Composable
@@ -66,12 +67,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
 @Composable fun SearchAndFilters(state:UiState,vm:MainViewModel) {
     var showFilters by remember{mutableStateOf(false)}
     Column(verticalArrangement=Arrangement.spacedBy(8.dp)) { Row(verticalAlignment=Alignment.CenterVertically) {
-        OutlinedTextField(state.filter.query,vm::setQuery,Modifier.weight(1f),placeholder={Text("搜索食品名称")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(18.dp));Spacer(Modifier.width(8.dp));FilledTonalIconButton({showFilters=true},Modifier.size(52.dp)){Icon(Icons.Default.Tune,"筛选")}
+        OutlinedTextField(state.filter.query,vm::setQuery,Modifier.weight(1f),placeholder={Text("搜索名称、类别或标签")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(18.dp));Spacer(Modifier.width(8.dp));FilledTonalIconButton({showFilters=true},Modifier.size(52.dp)){Icon(Icons.Default.Tune,"筛选")}
     }
-        if(state.filter.tags.isNotEmpty()||state.filter.locations.isNotEmpty()||state.filter.window!=ExpiryWindow.ALL||!state.filter.ascending) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+        if(state.hasFilters) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             if(state.filter.window!=ExpiryWindow.ALL)item{InputChip(true,{vm.setWindow(ExpiryWindow.ALL)},{Text(windowLabel(state.filter.window))},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             items(state.filter.tags.toList()){value->InputChip(true,{vm.toggleTag(value)},{Text(value)},trailingIcon={Icon(Icons.Default.Close,"移除")})}
+            items(state.filter.customLabels.toList()){value->InputChip(true,{vm.toggleCustomLabel(value)},{Text("🏷️ $value")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             items(state.filter.locations.toList()){value->InputChip(true,{vm.toggleLocation(value)},{Text(value)},trailingIcon={Icon(Icons.Default.Close,"移除")})}
+            if(state.filter.sort!=FoodSort.EXPIRY)item{InputChip(true,{vm.setSort(FoodSort.EXPIRY)},{Text(if(state.filter.sort==FoodSort.NAME)"按名称" else "按标签")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             if(!state.filter.ascending)item{InputChip(true,{vm.setAscending(true)},{Text("由远到近")},trailingIcon={Icon(Icons.Default.Close,"移除")})};item{AssistChip({vm.clearFilters()},{Text("清除")})}
         }
     }
@@ -82,9 +85,10 @@ private fun windowLabel(window:ExpiryWindow)=when(window){ExpiryWindow.ALL->"全
 
 @Composable private fun FilterSheet(state:UiState,vm:MainViewModel,onDismiss:()->Unit) { ModalBottomSheet(onDismiss) { Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=20.dp,vertical=8.dp)) {
     Text("筛选与排序",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold);Text("到期时间",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ExpiryWindow.entries.forEach{value->FilterChip(value==state.filter.window,{vm.setWindow(value)},{Text(windowLabel(value))})}}
-    Text("类别",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.tags.forEach{tag->FilterChip(tag in state.filter.tags,{vm.toggleTag(tag)},{Text("${categoryEmoji(tag)} $tag")})}}
+    Text("类别",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.categories.forEach{tag->FilterChip(tag in state.filter.tags,{vm.toggleTag(tag)},{Text("${categoryEmoji(tag)} $tag")})}}
+    if(state.customLabels.isNotEmpty()){Text("自定义标签",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.customLabels.forEach{label->FilterChip(label in state.filter.customLabels,{vm.toggleCustomLabel(label)},{Text("🏷️ $label")})}}}
     Text("位置",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.locations.forEach{location->FilterChip(location in state.filter.locations,{vm.toggleLocation(location)},{Text(location)})}}
-    Text("排序",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(state.filter.ascending,{vm.setAscending(true)},{Text("到期由近到远")});FilterChip(!state.filter.ascending,{vm.setAscending(false)},{Text("到期由远到近")})}
+    Text("排序",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){FilterChip(state.filter.sort==FoodSort.EXPIRY&&state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(true)},{Text("到期由近到远")});FilterChip(state.filter.sort==FoodSort.EXPIRY&&!state.filter.ascending,{vm.setSort(FoodSort.EXPIRY);vm.setAscending(false)},{Text("到期由远到近")});FilterChip(state.filter.sort==FoodSort.NAME,{vm.setSort(FoodSort.NAME)},{Text("按名称")});FilterChip(state.filter.sort==FoodSort.LABEL,{vm.setSort(FoodSort.LABEL)},{Text("按标签")})}
     Row(Modifier.fillMaxWidth().padding(vertical=18.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)){OutlinedButton({vm.clearFilters(false)},Modifier.weight(1f)){Text("全部清除")};Button(onDismiss,Modifier.weight(1f)){Text("查看结果")}}
 } } }
 

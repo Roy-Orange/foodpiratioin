@@ -42,9 +42,19 @@ class FoodRepositoryTest {
         val second = repository.save(FoodItem(name = "酸奶", expiryDate = LocalDate.now().plusDays(3)))
         val ids = setOf(first, second)
 
-        assertEquals(2, repository.moveAll(ids, "冰箱上层"))
+        assertEquals(2, repository.moveAll(ids, "冰箱上层").size)
         assertEquals(setOf("冰箱上层"), repository.getAll().map { it.location }.toSet())
-        assertEquals(2, repository.markAll(ids, FoodStatus.DISCARDED))
+        assertEquals(2, repository.markAll(ids, FoodStatus.DISCARDED).size)
         assertEquals(setOf(FoodStatus.DISCARDED), repository.getAll().map { it.status }.toSet())
+    }
+
+    @Test fun terminalActionCanRestorePreviousStatusAndQuantity() = runBlocking {
+        val id = repository.save(FoodItem(name="牛奶",quantity="2",quantityUnit="盒",expiryDate=LocalDate.now().plusDays(2)))
+        val events = repository.discard(id)
+        assertEquals(FoodStatus.DISCARDED, repository.get(id)?.status)
+
+        assertEquals(1, repository.undo(events))
+        assertEquals(FoodStatus.ACTIVE, repository.get(id)?.status)
+        assertEquals("2", repository.get(id)?.quantity)
     }
 }

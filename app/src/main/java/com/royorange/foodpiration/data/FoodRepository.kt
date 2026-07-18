@@ -6,33 +6,79 @@ import kotlinx.coroutines.flow.Flow
 class FoodRepository(private val database: AppDatabase) {
     private val foodDao = database.foodDao()
     private val deliveryDao = database.reminderDeliveryDao()
+    private val eventDao = database.foodEventDao()
     val foods: Flow<List<FoodItem>> = foodDao.observeAll()
 
     suspend fun save(item: FoodItem): Long = database.withTransaction {
-        if (item.id == 0L) return@withTransaction foodDao.insert(item)
+        if (item.id == 0L) {
+            val id = foodDao.insert(item)
+            eventDao.insert(FoodEvent(foodId = id, type = FoodEventType.CREATED))
+            return@withTransaction id
+        }
         val existing = foodDao.getById(item.id) ?: error("Food ${item.id} no longer exists")
         val updated = foodDao.update(item.copy(updatedAt = System.currentTimeMillis()))
         check(updated == 1) { "Food ${item.id} no longer exists" }
         if (existing.expiryDate != item.expiryDate) deliveryDao.clearForFood(item.id)
+        eventDao.insert(FoodEvent(foodId = item.id, type = FoodEventType.UPDATED))
         item.id
     }
     suspend fun get(id: Long) = foodDao.getById(id)
     suspend fun getAll() = foodDao.getAll()
     suspend fun getActive() = foodDao.getActive()
     suspend fun delete(item: FoodItem) = foodDao.delete(item)
-    suspend fun consume(id: Long) = foodDao.markConsumed(id)
-    suspend fun discard(id: Long) = foodDao.markDiscarded(id)
-    suspend fun restore(id: Long) = foodDao.restore(id)
+    fun events(foodId: Long): Flow<List<FoodEvent>> = eventDao.observeForFood(foodId)
 
-    suspend fun markAll(ids: Set<Long>, status: FoodStatus): Int = database.withTransaction {
-        if (ids.isEmpty()) return@withTransaction 0
-        require(status != FoodStatus.ACTIVE) { "Batch terminal status must be consumed or discarded" }
-        foodDao.markAll(ids.toList(), status, System.currentTimeMillis())
+    suspend fun consume(id: Long): List<Long> = markOne(id, FoodStatus.CONSUMED)
+    suspend fun discard(id: Long): List<Long> = markOne(id, FoodStatus.DISCARDED)
+    suspend fun restore(id: Long): List<Long> = database.withTransaction {
+        val before = foodDao.getById(id) ?: return@withTransaction emptyList()
+        foodDao.restore(id)
+        listOf(eventDao.insert(FoodEvent(foodId=id, type=FoodEventType.RESTORED, previousStatus=before.status.name, previousQuantity=before.quantity, previousLocation=before.location, previousConsumedAt=before.consumedAt, newStatus=FoodStatus.ACTIVE.name)))
     }
 
-    suspend fun moveAll(ids: Set<Long>, location: String?): Int = database.withTransaction {
-        if (ids.isEmpty()) return@withTransaction 0
-        foodDao.moveAll(ids.toList(), location?.trim()?.ifBlank { null }, System.currentTimeMillis())
+    private suspend fun markOne(id: Long, status: FoodStatus): List<Long> = database.withTransaction {
+        val before = foodDao.getById(id) ?: return@withTransaction emptyList()
+        if (status == FoodStatus.CONSUMED) foodDao.markConsumed(id) else foodDao.markDiscarded(id)
+        val type = if (status == FoodStatus.CONSUMED) FoodEventType.CONSUMED else FoodEventType.DISCARDED
+        listOf(eventDao.insert(FoodEvent(foodId=id, type=type, previousStatus=before.status.name, previousQuantity=before.quantity, previousLocation=before.location, previousConsumedAt=before.consumedAt, newStatus=status.name)))
+    }
+
+    suspend fun markAll(ids: Set<Long>, status: FoodStatus): List<Long> = database.withTransaction {
+        if (ids.isEmpty()) return@withTransaction emptyList()
+        require(status != FoodStatus.ACTIVE) { "Batch terminal status must be consumed or discarded" }
+        val before = ids.mapNotNull { foodDao.getById(it) }
+        foodDao.markAll(ids.toList(), status, System.currentTimeMillis())
+        val type = if (status == FoodStatus.CONSUMED) FoodEventType.CONSUMED else FoodEventType.DISCARDED
+        before.map { eventDao.insert(FoodEvent(foodId=it.id, type=type, previousStatus=it.status.name, previousQuantity=it.quantity, previousLocation=it.location, previousConsumedAt=it.consumedAt, newStatus=status.name)) }
+    }
+
+    suspend fun moveAll(ids: Set<Long>, location: String?): List<Long> = database.withTransaction {
+        if (ids.isEmpty()) return@withTransaction emptyList()
+        val target = location?.trim()?.ifBlank { null }
+        val before = ids.mapNotNull { foodDao.getById(it) }
+        foodDao.moveAll(ids.toList(), target, System.currentTimeMillis())
+        before.map { eventDao.insert(FoodEvent(foodId=it.id, type=FoodEventType.MOVED, previousStatus=it.status.name, previousQuantity=it.quantity, previousLocation=it.location, newLocation=target)) }
+    }
+
+    suspend fun undo(eventIds: List<Long>): Int = database.withTransaction {
+        if (eventIds.isEmpty()) return@withTransaction 0
+        val events = eventDao.getByIds(eventIds)
+        events.forEach { event ->
+            val current = foodDao.getById(event.foodId) ?: return@forEach
+            val restored = when (event.type) {
+                FoodEventType.CONSUMED, FoodEventType.DISCARDED, FoodEventType.RESTORED -> current.copy(
+                    status = event.previousStatus?.let(FoodStatus::valueOf) ?: current.status,
+                    quantity = event.previousQuantity,
+                    consumedAt = event.previousConsumedAt,
+                    updatedAt = System.currentTimeMillis(),
+                )
+                FoodEventType.MOVED -> current.copy(location = event.previousLocation, updatedAt = System.currentTimeMillis())
+                else -> current
+            }
+            foodDao.update(restored)
+        }
+        eventDao.deleteByIds(events.map(FoodEvent::id))
+        events.size
     }
 
     suspend fun claimReminderDeliveries(foodId: Long, stages: List<ReminderStage>): List<ReminderStage> =
@@ -45,7 +91,7 @@ class FoodRepository(private val database: AppDatabase) {
     }
 
     suspend fun replaceAll(items: List<FoodItem>) = database.withTransaction {
-        deliveryDao.clearAll(); foodDao.deleteAll(); foodDao.insertAll(items.map { it.copy(id = 0) })
+        deliveryDao.clearAll(); eventDao.clearAll(); foodDao.deleteAll(); foodDao.insertAll(items.map { it.copy(id = 0) })
     }
 
     suspend fun merge(items: List<FoodItem>) = database.withTransaction {

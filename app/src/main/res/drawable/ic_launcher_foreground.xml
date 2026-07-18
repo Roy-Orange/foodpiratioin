@@ -4,19 +4,12 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Soft shadow gives the food container lift against the teal background. -->
-    <path android:fillColor="#26002646" android:pathData="M31,38c0,-7.2 5.8,-13 13,-13h25c7.2,0 13,5.8 13,13v35c0,7.2,-5.8,13,-13,13H44c-7.2,0,-13,-5.8,-13,-13z" />
-    <!-- Freshness leaf. -->
-    <path android:fillColor="#D7F5C9" android:pathData="M55.2,23.2c11.4,0 18.3,6.1 18.3,15.5c0,7.5,-5.2,13.4,-13.1,13.4c-7.6,0,-12.8,-5,-12.8,-12.1c0,-6.7 4.9,-11.8 12.3,-11.8c-5.8,2.4,-8.2,6.1,-8.2,10.2c0,4.1 3.1,7.1 7.7,7.1c5.7,0 9.4,-4 9.4,-9.3c0,-5.7,-4.9,-10.2,-13.6,-12.9z" />
-    <path android:fillColor="#80DFA5" android:pathData="M51.4,51.8l2.3,-1.7c4.1,-3.1 8.9,-8 11.9,-14.3l2.5,1.2c-3.7,7.1,-9.2,12.5,-14.8,16.4z" />
-    <!-- Rounded pantry container, the core product metaphor. -->
-    <path android:fillColor="#F8FCFF" android:pathData="M29,45c0,-6.1 4.9,-11 11,-11h28c6.1,0 11,4.9 11,11v30c0,6.1,-4.9,11,-11,11H40c-6.1,0,-11,-4.9,-11,-11z" />
-    <path android:fillColor="#D8ECF7" android:pathData="M29,49h50v10H29z" />
-    <path android:fillColor="#0D4D77" android:pathData="M36,56h36c1.7,0 3,1.3 3,3v13c0,4.4,-3.6,8,-8,8H41c-4.4,0,-8,-3.6,-8,-8V59c0,-1.7 1.3,-3 3,-3z" />
-    <!-- Calendar label keeps the expiry-tracking purpose legible at small sizes. -->
-    <path android:fillColor="#FFFFFF" android:pathData="M42,61h24v14H42z" />
-    <path android:fillColor="#F4A340" android:pathData="M42,61h24v4H42z" />
-    <path android:fillColor="#0D4D77" android:pathData="M46,67h3v3h-3zM52.5,67h3v3h-3zM59,67h3v3h-3z" />
-    <!-- Tiny warm alert dot adds contrast without competing with the mark. -->
-    <path android:fillColor="#FFBE5B" android:pathData="M74,35a7,7 0,1 0,0.01,0z" />
+    <!-- Flat, single-purpose refrigerator glyph. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M35,25c0,-3.3 2.7,-6 6,-6h26c3.3,0 6,2.7 6,6v59H35z" />
+    <!-- The split between freezer and refrigerator doors. -->
+    <path android:fillColor="#BBD4FF" android:pathData="M35,42h38v4H35z" />
+    <!-- Simple vertical door handles. -->
+    <path android:fillColor="#2563EB" android:pathData="M63,29h4v9h-4zM63,51h4v19h-4z" />
+    <!-- Small feet keep the appliance silhouette grounded. -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M38,84h7v5h-7zM63,84h7v5h-7z" />
 </vector>

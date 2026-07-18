@@ -76,6 +76,18 @@ class FoodLogicTest {
         assertEquals(listOf(5L), foods.applyFilter(FoodFilter(window = ExpiryWindow.LATER)).map { it.id })
     }
 
+    @Test fun `custom labels participate in search filter and sort`() {
+        val date = LocalDate.now().plusDays(5)
+        val foods = listOf(
+            FoodItem(id=1,name="牛奶",customLabel="孩子的",expiryDate=date),
+            FoodItem(id=2,name="酸奶",customLabel="优先吃",expiryDate=date),
+            FoodItem(id=3,name="果汁",expiryDate=date),
+        )
+        assertEquals(listOf(1L), foods.applyFilter(FoodFilter(query="孩子")).map { it.id })
+        assertEquals(listOf(2L), foods.applyFilter(FoodFilter(customLabels=setOf("优先吃"))).map { it.id })
+        assertEquals(listOf(2L,1L,3L), foods.applyFilter(FoodFilter(sort=FoodSort.LABEL)).map { it.id })
+    }
+
     @Test fun `discarded is a distinct terminal status`() {
         assertEquals(setOf(FoodStatus.ACTIVE, FoodStatus.CONSUMED, FoodStatus.DISCARDED), FoodStatus.entries.toSet())
     }

@@ -7,6 +7,7 @@ import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
@@ -68,6 +69,15 @@ class FoodpirationUiTest {
         composeRule.onNodeWithText("数量测试 数量已归零").assertIsDisplayed()
         composeRule.onNodeWithText("已丢弃").performClick()
         composeRule.waitUntil(5_000) { runBlocking { app().repository.get(id)?.status == FoodStatus.DISCARDED } }
+    }
+
+    @Test fun tappingFoodOpensReadOnlyDetails() {
+        resetData()
+        seedFood("详情测试")
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("详情测试").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithText("详情测试").performClick()
+        composeRule.onNodeWithText("食品详情").assertIsDisplayed()
+        composeRule.onNodeWithText("再次购买").performScrollTo().assertIsDisplayed()
     }
 
     private fun app() = composeRule.activity.application as FoodpirationApplication

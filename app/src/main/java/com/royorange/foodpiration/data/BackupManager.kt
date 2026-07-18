@@ -2,6 +2,7 @@ package com.royorange.foodpiration.data
 
 import android.content.Context
 import android.net.Uri
+import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -9,6 +10,7 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
 import java.io.File
+import java.io.OutputStream
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.zip.ZipEntry
@@ -24,23 +26,35 @@ class BackupManager(private val context: Context, private val repository: FoodRe
         val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmm"))
         val root = DocumentFile.fromTreeUri(context, treeUri) ?: error("无法访问所选目录")
         val file = root.createFile("application/zip", "Foodpiration-backup-$stamp.zip") ?: error("无法创建备份文件")
-        context.contentResolver.openOutputStream(file.uri, "w")!!.use { output ->
-            ZipOutputStream(output).use { zip ->
-                val photos = foods.mapNotNull { it.photoPath }.map(::File).filter(File::isFile)
-                val manifest = JSONObject().apply {
-                    put("formatVersion", FORMAT_VERSION); put("exportedAt", LocalDateTime.now().toString())
-                    put("foodCount", foods.size); put("photoCount", photos.size)
-                }
-                zip.putNextEntry(ZipEntry("manifest.json")); zip.write(manifest.toString().toByteArray()); zip.closeEntry()
-                zip.putNextEntry(ZipEntry("foods.json")); zip.write(toJson(foods).toString().toByteArray()); zip.closeEntry()
-                foods.forEach { food ->
-                    val photo = food.photoPath?.let(::File)?.takeIf(File::isFile) ?: return@forEach
-                    zip.putNextEntry(ZipEntry("photos/${food.uuid}.${photo.extension.ifBlank { "jpg" }}"))
-                    photo.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
-                }
+        context.contentResolver.openOutputStream(file.uri, "w")!!.use { output -> writeBackup(output, foods) }
+        file.name ?: "Foodpiration backup"
+    }
+
+    suspend fun createShareUri(): Uri = withContext(Dispatchers.IO) {
+        val directory = File(context.cacheDir, "shared_backups").apply { mkdirs() }
+        val cutoff = System.currentTimeMillis() - SHARE_CACHE_MAX_AGE
+        directory.listFiles()?.filter { it.lastModified() < cutoff }?.forEach(File::delete)
+        val stamp = LocalDateTime.now().format(DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss"))
+        val target = File(directory, "Foodpiration-backup-$stamp.zip")
+        target.outputStream().use { writeBackup(it, repository.getAll()) }
+        FileProvider.getUriForFile(context, "${context.packageName}.files", target)
+    }
+
+    private fun writeBackup(output: OutputStream, foods: List<FoodItem>) {
+        ZipOutputStream(output).use { zip ->
+            val photos = foods.mapNotNull { it.photoPath }.map(::File).filter(File::isFile)
+            val manifest = JSONObject().apply {
+                put("formatVersion", FORMAT_VERSION); put("exportedAt", LocalDateTime.now().toString())
+                put("foodCount", foods.size); put("photoCount", photos.size)
+            }
+            zip.putNextEntry(ZipEntry("manifest.json")); zip.write(manifest.toString().toByteArray()); zip.closeEntry()
+            zip.putNextEntry(ZipEntry("foods.json")); zip.write(toJson(foods).toString().toByteArray()); zip.closeEntry()
+            foods.forEach { food ->
+                val photo = food.photoPath?.let(::File)?.takeIf(File::isFile) ?: return@forEach
+                zip.putNextEntry(ZipEntry("photos/${food.uuid}.${photo.extension.ifBlank { "jpg" }}"))
+                photo.inputStream().use { it.copyTo(zip) }; zip.closeEntry()
             }
         }
-        file.name ?: "Foodpiration backup"
     }
 
     suspend fun inspect(uri: Uri): BackupSummary = withContext(Dispatchers.IO) {
@@ -111,7 +125,7 @@ class BackupManager(private val context: Context, private val repository: FoodRe
     }
 
     private fun toJson(foods: List<FoodItem>) = JSONArray().apply { foods.forEach { f -> put(JSONObject().apply {
-        put("uuid", f.uuid); put("name", f.name); putNullable("tag", f.tag); putNullable("productionDate", f.productionDate?.toString())
+        put("uuid", f.uuid); put("name", f.name); putNullable("tag", f.tag); putNullable("customLabel", f.customLabel); putNullable("productionDate", f.productionDate?.toString())
         putNullable("shelfLifeValue", f.shelfLifeValue); putNullable("shelfLifeUnit", f.shelfLifeUnit?.name); put("expiryDate", f.expiryDate.toString())
         putNullable("location", f.location); putNullable("quantity", f.quantity); putNullable("quantityUnit", f.quantityUnit)
         put("remindDay", f.remindDay); put("remindWeek", f.remindWeek); put("remindMonth", f.remindMonth); put("remindTwoMonths", f.remindTwoMonths); put("remindThreeMonths", f.remindThreeMonths)
@@ -119,7 +133,7 @@ class BackupManager(private val context: Context, private val repository: FoodRe
     }) } }
 
     private fun fromJson(array: JSONArray) = buildList { for (i in 0 until array.length()) add(array.getJSONObject(i).let { o -> FoodItem(
-        uuid = o.getString("uuid"), name = o.getString("name"), tag = o.stringOrNull("tag"), productionDate = o.stringOrNull("productionDate")?.let(java.time.LocalDate::parse),
+        uuid = o.getString("uuid"), name = o.getString("name"), tag = o.stringOrNull("tag"), customLabel = o.stringOrNull("customLabel"), productionDate = o.stringOrNull("productionDate")?.let(java.time.LocalDate::parse),
         shelfLifeValue = o.intOrNull("shelfLifeValue"), shelfLifeUnit = o.stringOrNull("shelfLifeUnit")?.let(ShelfLifeUnit::valueOf), expiryDate = java.time.LocalDate.parse(o.getString("expiryDate")),
         location = o.stringOrNull("location"), quantity = o.stringOrNull("quantity"), quantityUnit = o.stringOrNull("quantityUnit"),
         remindDay = o.optBoolean("remindDay", true), remindWeek = o.optBoolean("remindWeek", true), remindMonth = o.optBoolean("remindMonth"), remindTwoMonths = o.optBoolean("remindTwoMonths"), remindThreeMonths = o.optBoolean("remindThreeMonths"),
@@ -132,9 +146,10 @@ class BackupManager(private val context: Context, private val repository: FoodRe
     private fun JSONObject.longOrNull(key: String) = if (isNull(key)) null else getLong(key)
 
     companion object {
-        const val FORMAT_VERSION = 2
+        const val FORMAT_VERSION = 3
         const val MAX_ENTRIES = 1_000
         const val MAX_ENTRY_UNCOMPRESSED = 64L * 1024 * 1024
         const val MAX_UNCOMPRESSED = 250L * 1024 * 1024
+        const val SHARE_CACHE_MAX_AGE = 24L * 60 * 60 * 1_000
     }
 }

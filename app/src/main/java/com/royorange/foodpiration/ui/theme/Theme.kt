@@ -8,24 +8,27 @@ import androidx.compose.ui.graphics.Color
 enum class AppThemeMode { SYSTEM, LIGHT, DARK }
 
 private val LightColors = lightColorScheme(
-    primary = Color(0xFF2563EB),
+    primary = Color(0xFFAD5638),
     onPrimary = Color.White,
-    primaryContainer = Color(0xFFDBEAFE),
-    onPrimaryContainer = Color(0xFF163B7A),
-    secondary = Color(0xFF4F6B94),
-    background = Color(0xFFF6F9FF),
-    surface = Color.White,
-    surfaceVariant = Color(0xFFEDF3FC),
-    outline = Color(0xFFCBD5E1),
-    error = Color(0xFFDC2626),
+    primaryContainer = Color(0xFFFFDBCC),
+    onPrimaryContainer = Color(0xFF5B1A08),
+    secondary = Color(0xFF7D5D4E),
+    secondaryContainer = Color(0xFFFFDBCA),
+    tertiary = Color(0xFF6D6542),
+    background = Color(0xFFFFF8F3),
+    surface = Color(0xFFFFFBF8),
+    surfaceVariant = Color(0xFFF5E7DF),
+    outline = Color(0xFFB7A298),
+    error = Color(0xFFBA1A1A),
 )
 
 private val DarkColors = darkColorScheme(
-    primary = Color(0xFFA9C7FF), onPrimary = Color(0xFF003062),
-    primaryContainer = Color(0xFF16477F), onPrimaryContainer = Color(0xFFD7E3FF),
-    secondary = Color(0xFFB8C8E8), background = Color(0xFF10131A),
-    surface = Color(0xFF171A21), surfaceVariant = Color(0xFF252A34),
-    outline = Color(0xFF8D9199), error = Color(0xFFFFB4AB),
+    primary = Color(0xFFFFB59A), onPrimary = Color(0xFF63210B),
+    primaryContainer = Color(0xFF87391F), onPrimaryContainer = Color(0xFFFFDBCC),
+    secondary = Color(0xFFE9BFAE), secondaryContainer = Color(0xFF5C4035),
+    tertiary = Color(0xFFD7CB91), background = Color(0xFF1E1714),
+    surface = Color(0xFF261D19), surfaceVariant = Color(0xFF3A2E29),
+    outline = Color(0xFFA99186), error = Color(0xFFFFB4AB),
 )
 
 @Composable

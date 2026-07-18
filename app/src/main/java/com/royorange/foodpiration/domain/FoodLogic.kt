@@ -56,16 +56,20 @@ object FoodQuantities {
 data class FoodFilter(
     val query: String = "",
     val tags: Set<String> = emptySet(),
+    val customLabels: Set<String> = emptySet(),
     val locations: Set<String> = emptySet(),
     val ascending: Boolean = true,
     val window: ExpiryWindow = ExpiryWindow.ALL,
+    val sort: FoodSort = FoodSort.EXPIRY,
 )
 
 enum class ExpiryWindow { ALL, WEEK, MONTH, LATER }
+enum class FoodSort { EXPIRY, NAME, LABEL }
 
 fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence()
-    .filter { filter.query.isBlank() || it.name.contains(filter.query.trim(), ignoreCase = true) }
+    .filter { filter.query.isBlank() || listOfNotNull(it.name, it.tag, it.customLabel).any { value -> value.contains(filter.query.trim(), ignoreCase = true) } }
     .filter { filter.tags.isEmpty() || it.tag in filter.tags }
+    .filter { filter.customLabels.isEmpty() || it.customLabel in filter.customLabels }
     .filter { filter.locations.isEmpty() || it.location in filter.locations }
     .filter {
         val days = FoodDates.daysBetween(LocalDate.now(), it.expiryDate)
@@ -76,5 +80,9 @@ fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence(
             ExpiryWindow.LATER -> days > 30
         }
     }
-    .sortedWith(if (filter.ascending) compareBy { it.expiryDate } else compareByDescending { it.expiryDate })
+    .sortedWith(when (filter.sort) {
+        FoodSort.EXPIRY -> if (filter.ascending) compareBy { it.expiryDate } else compareByDescending { it.expiryDate }
+        FoodSort.NAME -> compareBy<FoodItem> { it.name.lowercase() }.thenBy { it.expiryDate }
+        FoodSort.LABEL -> compareBy<FoodItem> { it.customLabel.isNullOrBlank() }.thenBy { it.customLabel.orEmpty().lowercase() }.thenBy { it.expiryDate }
+    })
     .toList()

@@ -15,6 +15,7 @@ val DefaultQuantityUnits = listOf("个", "盒", "袋", "瓶", "罐", "kg", "g", 
 enum class ShelfLifeUnit(val label: String) { DAYS("天"), MONTHS("月"), YEARS("年") }
 enum class FoodStatus { ACTIVE, CONSUMED, DISCARDED }
 enum class ReminderStage { DAY, WEEK, MONTH, TWO_MONTHS, THREE_MONTHS }
+enum class FoodEventType { CREATED, UPDATED, CONSUMED, DISCARDED, RESTORED, MOVED }
 
 @Entity(tableName = "foods", indices = [Index("uuid", unique = true), Index("expiryDate"), Index("status")])
 data class FoodItem(
@@ -22,6 +23,7 @@ data class FoodItem(
     @ColumnInfo(defaultValue = "''") val uuid: String = UUID.randomUUID().toString(),
     val name: String,
     @ColumnInfo(name = "type") val tag: String? = null,
+    val customLabel: String? = null,
     val productionDate: LocalDate? = null,
     val shelfLifeValue: Int? = null,
     val shelfLifeUnit: ShelfLifeUnit? = null,
@@ -49,6 +51,24 @@ data class FoodItem(
 )
 data class ReminderDelivery(val foodId: Long, val stage: ReminderStage, val deliveredAt: Long = System.currentTimeMillis())
 
+@Entity(
+    tableName = "food_events",
+    foreignKeys = [ForeignKey(entity = FoodItem::class, parentColumns = ["id"], childColumns = ["foodId"], onDelete = ForeignKey.CASCADE)],
+    indices = [Index("foodId"), Index("createdAt")],
+)
+data class FoodEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val foodId: Long,
+    val type: FoodEventType,
+    val previousStatus: String? = null,
+    val previousQuantity: String? = null,
+    val previousLocation: String? = null,
+    val previousConsumedAt: Long? = null,
+    val newStatus: String? = null,
+    val newLocation: String? = null,
+    val createdAt: Long = System.currentTimeMillis(),
+)
+
 class DbConverters {
     @TypeConverter fun dateToString(value: LocalDate?): String? = value?.toString()
     @TypeConverter fun stringToDate(value: String?): LocalDate? = value?.let(LocalDate::parse)
@@ -58,6 +78,8 @@ class DbConverters {
     @TypeConverter fun stringToStatus(value: String): FoodStatus = FoodStatus.valueOf(value)
     @TypeConverter fun stageToString(value: ReminderStage): String = value.name
     @TypeConverter fun stringToStage(value: String): ReminderStage = ReminderStage.valueOf(value)
+    @TypeConverter fun eventTypeToString(value: FoodEventType): String = value.name
+    @TypeConverter fun stringToEventType(value: String): FoodEventType = FoodEventType.valueOf(value)
 }
 
 @Dao
@@ -89,11 +111,21 @@ interface ReminderDeliveryDao {
     @Query("DELETE FROM reminder_deliveries") suspend fun clearAll()
 }
 
-@Database(entities = [FoodItem::class, ReminderDelivery::class], version = 3, exportSchema = true)
+@Dao
+interface FoodEventDao {
+    @Query("SELECT * FROM food_events WHERE foodId = :foodId ORDER BY createdAt DESC LIMIT :limit") fun observeForFood(foodId: Long, limit: Int = 20): Flow<List<FoodEvent>>
+    @Insert suspend fun insert(event: FoodEvent): Long
+    @Query("SELECT * FROM food_events WHERE id IN (:ids) ORDER BY id DESC") suspend fun getByIds(ids: List<Long>): List<FoodEvent>
+    @Query("DELETE FROM food_events WHERE id IN (:ids)") suspend fun deleteByIds(ids: List<Long>)
+    @Query("DELETE FROM food_events") suspend fun clearAll()
+}
+
+@Database(entities = [FoodItem::class, ReminderDelivery::class, FoodEvent::class], version = 4, exportSchema = true)
 @TypeConverters(DbConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun foodDao(): FoodDao
     abstract fun reminderDeliveryDao(): ReminderDeliveryDao
+    abstract fun foodEventDao(): FoodEventDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -128,8 +160,31 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) = Unit
         }
 
+        val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE foods ADD COLUMN customLabel TEXT")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS food_events (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        foodId INTEGER NOT NULL,
+                        type TEXT NOT NULL,
+                        previousStatus TEXT,
+                        previousQuantity TEXT,
+                        previousLocation TEXT,
+                        previousConsumedAt INTEGER,
+                        newStatus TEXT,
+                        newLocation TEXT,
+                        createdAt INTEGER NOT NULL,
+                        FOREIGN KEY(foodId) REFERENCES foods(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                """.trimIndent())
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_food_events_foodId ON food_events(foodId)")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_food_events_createdAt ON food_events(createdAt)")
+            }
+        }
+
         fun create(context: Context): AppDatabase = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "foodpiration.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
             .build()
     }
 }

@@ -3,6 +3,8 @@
 package com.royorange.foodpiration.ui
 
 import android.net.Uri
+import android.content.ClipData
+import android.content.Intent
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -24,7 +26,7 @@ import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.data.RestoreMode
 
 @Composable
-fun FoodpirationApp(viewModel: MainViewModel, requestedFoodId: Long? = null) {
+fun FoodpirationApp(viewModel: MainViewModel, requestedFoodId: Long? = null, incomingBackupUri: Uri? = null, onIncomingBackupConsumed: () -> Unit = {}) {
     val state by viewModel.state.collectAsState()
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
@@ -48,40 +50,56 @@ fun FoodpirationApp(viewModel: MainViewModel, requestedFoodId: Long? = null) {
     val importBackup = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { it?.let(viewModel::inspectBackup) }
 
     LaunchedEffect(requestedFoodId) { requestedFoodId?.let(viewModel::openFood) }
+    LaunchedEffect(incomingBackupUri) { incomingBackupUri?.let { viewModel.inspectBackup(it); onIncomingBackupConsumed() } }
+    LaunchedEffect(state.backup.shareUri) {
+        state.backup.shareUri?.let { uri ->
+            val share = Intent(Intent.ACTION_SEND).apply {
+                type = "application/zip"
+                putExtra(Intent.EXTRA_STREAM, uri)
+                clipData = ClipData.newUri(context.contentResolver, "Foodpiration backup", uri)
+                addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(Intent.createChooser(share, "分享 Foodpiration 备份"))
+            viewModel.consumeShareBackup()
+        }
+    }
     LaunchedEffect(state.savedMessage, state.backup.message) {
         (state.savedMessage ?: state.backup.message)?.let {
-            snackbar.showSnackbar(it)
+            val result = snackbar.showSnackbar(it, actionLabel = if (state.undoEventIds.isNotEmpty()) "撤销" else null, withDismissAction = true)
+            if (result == SnackbarResult.ActionPerformed) viewModel.undoLastAction()
             if (state.savedMessage != null) viewModel.consumeSavedMessage() else viewModel.clearBackupMessage()
         }
     }
     BackHandler(state.selectionMode) { viewModel.clearSelection() }
     BackHandler(state.showForm) { closeForm() }
     BackHandler(state.showSettings) { viewModel.closeSettings() }
+    BackHandler(state.detailFoodId != null) { viewModel.closeDetails() }
 
     Scaffold(
         snackbarHost = { SnackbarHost(snackbar) },
-        topBar = { AppTopBar(state, { if (state.showForm) closeForm() else viewModel.closeSettings() }, viewModel::openSettings, viewModel::selectTab, viewModel::clearSelection, viewModel::selectAllCurrent) },
+        topBar = { AppTopBar(state, { when { state.showForm -> closeForm(); state.showSettings -> viewModel.closeSettings(); else -> viewModel.closeDetails() } }, viewModel::openSettings, viewModel::selectTab, viewModel::clearSelection, viewModel::selectAllCurrent) },
         bottomBar = {
             when {
-                state.showForm -> SaveBar(state.form.editingId != 0L, viewModel::save)
+                state.showForm -> SaveBar(state.form.editingId != 0L, { viewModel.save() }, { viewModel.save(true) })
                 state.selectionMode -> SelectionBar({ batchStatus = FoodStatus.CONSUMED }, { batchStatus = FoodStatus.DISCARDED }, { showMoveSheet = true })
             }
         },
         floatingActionButton = {
-            if (!state.showForm && !state.showSettings && !state.selectionMode && (state.tab != AppTab.INVENTORY || state.inventoryFoods.isNotEmpty())) ExtendedFloatingActionButton(onClick = viewModel::openNew, modifier = Modifier.testTag("add-food")) { Icon(Icons.Default.Add, "添加食品"); Spacer(Modifier.width(8.dp)); Text("添加") }
+            if (!state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode && (state.tab != AppTab.INVENTORY || state.inventoryFoods.isNotEmpty())) ExtendedFloatingActionButton(onClick = viewModel::openNew, modifier = Modifier.testTag("add-food")) { Icon(Icons.Default.Add, "添加食品"); Spacer(Modifier.width(8.dp)); Text("添加") }
         },
     ) { padding ->
         when {
             state.showForm -> FoodFormScreen(state, viewModel, Modifier.padding(padding), onDelete = { pendingDelete = it })
             state.showSettings -> SettingsScreen(state, viewModel, Modifier.padding(padding),
                 onQuickExport = { backupPrefs.getString("tree", null)?.let(Uri::parse)?.let(viewModel::exportBackup) ?: chooseBackupFolder.launch(null) },
-                onChooseExport = { chooseBackupFolder.launch(null) }, onImport = { importBackup.launch(arrayOf("application/zip", "application/octet-stream")) })
+                onChooseExport = { chooseBackupFolder.launch(null) }, onShareExport = viewModel::shareBackup, onImport = { importBackup.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) })
+            state.detailFoodId != null -> FoodDetailScreen(state, viewModel, Modifier.padding(padding), { pendingDelete = it })
             state.tab == AppTab.INVENTORY -> InventoryScreen(state, viewModel, Modifier.padding(padding), { pendingDelete = it }, { zeroQuantityItem = it })
             else -> HistoryScreen(state, viewModel, Modifier.padding(padding), onDelete = { pendingDelete = it })
         }
     }
 
-    pendingDelete?.let { item -> ConfirmDeleteDialog(item, { pendingDelete = null }) { viewModel.delete(item); pendingDelete = null; if (state.showForm) viewModel.closeForm() } }
+    pendingDelete?.let { item -> ConfirmDeleteDialog(item, { pendingDelete = null }) { viewModel.delete(item); pendingDelete = null; if (state.showForm) viewModel.closeForm(); if (state.detailFoodId != null) viewModel.closeDetails() } }
     zeroQuantityItem?.let { item -> ZeroQuantityDialog(item, { zeroQuantityItem = null }, { viewModel.consume(item); zeroQuantityItem = null }, { viewModel.discard(item); zeroQuantityItem = null }) }
     batchStatus?.let { status -> BatchStatusDialog(state.selectedFoodIds.size, status, { batchStatus = null }) { viewModel.batchMark(status); batchStatus = null } }
     if (showMoveSheet) MoveLocationSheet(state.locations, { showMoveSheet = false }, { viewModel.batchMove(it); showMoveSheet = false })
@@ -100,21 +118,21 @@ private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit
                     TextButton(onSelectAll) { Text("全选") }
                 }
                 else -> {
-                    if (state.showForm || state.showSettings) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
+                    if (state.showForm || state.showSettings || state.detailFoodId != null) IconButton(onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "返回") }
                     else Box(Modifier.size(48.dp), contentAlignment = Alignment.Center) { Icon(Icons.Default.Kitchen, "Foodpiration", tint = MaterialTheme.colorScheme.primary) }
-                    Text(when { state.showSettings -> "设置"; state.showForm -> if (state.form.editingId == 0L) "添加食品" else "编辑食品"; else -> "Foodpiration" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-                    if (!state.showForm && !state.showSettings) IconButton(onSettings) { Icon(Icons.Default.Settings, "设置") }
+                    Text(when { state.showSettings -> "设置"; state.showForm -> if (state.form.editingId == 0L) "添加食品" else "编辑食品"; state.detailFoodId != null -> "食品详情"; else -> "Foodpiration" }, style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+                    if (!state.showForm && !state.showSettings && state.detailFoodId == null) IconButton(onSettings) { Icon(Icons.Default.Settings, "设置") }
                 }
             }
         }
-        if (!state.showForm && !state.showSettings && !state.selectionMode) PrimaryTabRow(state.tab.ordinal) {
+        if (!state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode) PrimaryTabRow(state.tab.ordinal) {
             Tab(state.tab == AppTab.INVENTORY, { onTab(AppTab.INVENTORY) }, text = { Text("库存") }, icon = { Icon(Icons.Default.Inventory2, null) })
             Tab(state.tab == AppTab.HISTORY, { onTab(AppTab.HISTORY) }, text = { Text("记录") }, icon = { Icon(Icons.Default.History, null) })
         }
     }
 }
 
-@Composable private fun SaveBar(editing: Boolean, onSave: () -> Unit) { Surface(shadowElevation = 10.dp) { Button(onSave, Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp).height(54.dp)) { Icon(Icons.Default.Save, null); Text(if (editing) "  保存修改" else "  保存食品") } } }
+@Composable private fun SaveBar(editing: Boolean, onSave: () -> Unit, onSaveAndContinue: () -> Unit) { Surface(shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp),horizontalArrangement=Arrangement.spacedBy(10.dp)) { if(!editing)OutlinedButton(onSaveAndContinue,Modifier.weight(1f).height(54.dp)){Text("保存并继续")};Button(onSave,Modifier.weight(1f).height(54.dp)){Icon(Icons.Default.Save,null);Text(if(editing)"  保存修改" else "  保存")}} } }
 @Composable private fun SelectionBar(onConsume: () -> Unit, onDiscard: () -> Unit, onMove: () -> Unit) { Surface(shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) { TextButton(onConsume) { Icon(Icons.Default.Done, null); Text(" 吃完") }; TextButton(onDiscard, modifier = Modifier.testTag("batch-discard")) { Icon(Icons.Default.DeleteSweep, null); Text(" 丢弃") }; TextButton(onMove) { Icon(Icons.Default.Place, null); Text(" 移动") } } } }
 
 @Composable private fun ConfirmDeleteDialog(item: FoodItem, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(dismiss, title = { Text("永久删除 ${item.name}？") }, text = { Text("删除后无法恢复。") }, confirmButton = { TextButton(confirm) { Text("删除", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
