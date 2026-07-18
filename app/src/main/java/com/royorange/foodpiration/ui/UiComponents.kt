@@ -60,9 +60,13 @@ fun foodEmoji(name:String,tag:String?):String {
 @Composable fun Field(value:String,onValue:(String)->Unit,label:String,modifier:Modifier=Modifier.fillMaxWidth(),keyboard:KeyboardType=KeyboardType.Text){OutlinedTextField(value,onValue,modifier,label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=keyboard),shape=RoundedCornerShape(14.dp))}
 @Composable fun EditableChoice(label:String,value:String,options:List<String>,modifier:Modifier=Modifier.fillMaxWidth(),onValue:(String)->Unit){var open by remember{mutableStateOf(false)};ExposedDropdownMenuBox(open,{open=it},modifier){OutlinedTextField(value,onValue,Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable).fillMaxWidth(),label={Text(label)},singleLine=true,trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(open)},shape=RoundedCornerShape(14.dp));ExposedDropdownMenu(open,{open=false}){options.filter{value.isBlank()||it.contains(value,true)}.forEach{option->DropdownMenuItem({Text(option)},{onValue(option);open=false})}}}}
 
+private val ChoiceChipMinWidth=76.dp
+private val ChoiceChipHeight=48.dp
+private val ChoiceChipCornerRadius=16.dp
+
 @Composable fun DashedAddChip(description:String,onClick:()->Unit){
     val color=MaterialTheme.colorScheme.primary
-    Box(Modifier.size(52.dp).drawBehind{val width=1.5.dp.toPx();drawRoundRect(color=color,style=Stroke(width=width,pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),5.dp.toPx()))),cornerRadius=androidx.compose.ui.geometry.CornerRadius(16.dp.toPx()))}.clickable(onClick=onClick),contentAlignment=Alignment.Center){Icon(Icons.Default.Add,description,tint=color)}
+    Box(Modifier.padding(top=5.dp,end=5.dp).width(ChoiceChipMinWidth).height(ChoiceChipHeight).drawBehind{val width=1.5.dp.toPx();drawRoundRect(color=color,style=Stroke(width=width,pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),5.dp.toPx()))),cornerRadius=androidx.compose.ui.geometry.CornerRadius(ChoiceChipCornerRadius.toPx()))}.clickable(onClick=onClick),contentAlignment=Alignment.Center){Icon(Icons.Default.Add,description,tint=color)}
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -70,8 +74,8 @@ fun foodEmoji(name:String,tag:String?):String {
     var deleting by remember(value){mutableStateOf(false)}
     Box(Modifier.padding(top=5.dp,end=5.dp)){
         Surface(
-            modifier=Modifier.testTag("choice-$value").heightIn(min=48.dp).combinedClickable(onClick={deleting=false;onSelect()},onLongClick={if(deletable)deleting=true}),
-            shape=RoundedCornerShape(16.dp),
+            modifier=Modifier.testTag("choice-$value").widthIn(min=ChoiceChipMinWidth).height(ChoiceChipHeight).combinedClickable(onClick={deleting=false;onSelect()},onLongClick={if(deletable)deleting=true}),
+            shape=RoundedCornerShape(ChoiceChipCornerRadius),
             color=if(selected)MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.surface,
             border=BorderStroke(1.dp,if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha=.45f)),
         ){Box(Modifier.padding(horizontal=13.dp,vertical=10.dp),contentAlignment=Alignment.Center){Text(listOfNotNull(emoji,value).joinToString(" "))}}
