@@ -14,6 +14,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.*
@@ -29,6 +30,10 @@ import androidx.compose.ui.unit.dp
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.data.RestoreMode
+import com.royorange.foodpiration.ui.theme.AppRadii
+import com.royorange.foodpiration.ui.theme.AppSizes
+import com.royorange.foodpiration.ui.theme.AppSpacing
+import com.royorange.foodpiration.ui.theme.AppTheme
 
 @Composable
 fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: Long? = null, incomingBackupUri: Uri? = null, onIncomingBackupConsumed: () -> Unit = {}) {
@@ -88,7 +93,7 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
     BackHandler(state.detailFoodId != null) { viewModel.closeDetails() }
 
     Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
+        snackbarHost = { SnackbarHost(snackbar) { data -> Snackbar(data, shape = RoundedCornerShape(AppRadii.medium), containerColor = AppTheme.colors.glassStrong, contentColor = AppTheme.colors.textPrimary) } },
         topBar = { AppTopBar(state, { when { state.showForm -> closeForm(); state.showSettings -> viewModel.closeSettings(); else -> viewModel.closeDetails() } }, viewModel::openSettings, viewModel::selectTab, viewModel::clearSelection, viewModel::selectAllCurrent) },
         bottomBar = {
             when {
@@ -97,7 +102,7 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
             }
         },
         floatingActionButton = {
-            if (!state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode && (state.tab != AppTab.INVENTORY || state.inventoryFoods.isNotEmpty())) ExtendedFloatingActionButton(onClick = viewModel::openNew, modifier = Modifier.testTag("add-food")) { Icon(Icons.Default.Add, "添加食品"); Spacer(Modifier.width(8.dp)); Text("添加") }
+            if (!state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode && (state.tab != AppTab.INVENTORY || state.inventoryFoods.isNotEmpty())) ExtendedFloatingActionButton(onClick = viewModel::openNew, modifier = Modifier.heightIn(min=AppSizes.controlLarge).testTag("add-food"), shape=RoundedCornerShape(AppRadii.medium)) { Icon(Icons.Default.Add, "添加食品"); Spacer(Modifier.width(AppSpacing.sm)); Text("添加") }
         },
     ) { padding ->
         when {
@@ -126,7 +131,7 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
 @Composable
 private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit, onTab: (AppTab) -> Unit, onClearSelection: () -> Unit, onSelectAll: () -> Unit) {
     val home= !state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode
-    Row(Modifier.background(MaterialTheme.colorScheme.surface).statusBarsPadding().fillMaxWidth().height(56.dp).padding(horizontal=8.dp),verticalAlignment=Alignment.CenterVertically) {
+    Surface(color=AppTheme.colors.glassRegular,shadowElevation=2.dp){Row(Modifier.statusBarsPadding().fillMaxWidth().height(AppSizes.topBar).padding(horizontal=AppSpacing.sm),verticalAlignment=Alignment.CenterVertically) {
         when {
             state.selectionMode -> {
                 IconButton(onClearSelection) { Icon(Icons.Default.Close, "退出多选") }
@@ -134,7 +139,7 @@ private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit
                 TextButton(onSelectAll) { Text("全选") }
             }
             home -> {
-                Box(Modifier.size(48.dp),contentAlignment=Alignment.Center){Icon(Icons.Default.Kitchen,"Foodpiration",tint=MaterialTheme.colorScheme.primary)}
+                Box(Modifier.size(AppSizes.touch),contentAlignment=Alignment.Center){Icon(Icons.Default.Kitchen,"Foodpiration",tint=MaterialTheme.colorScheme.primary)}
                 Box(Modifier.weight(1f),contentAlignment=Alignment.Center){SingleChoiceSegmentedButtonRow(Modifier.width(168.dp)){AppTab.entries.forEachIndexed{index,tab->SegmentedButton(state.tab==tab,{onTab(tab)},SegmentedButtonDefaults.itemShape(index,AppTab.entries.size),icon={}){Text(if(tab==AppTab.INVENTORY)"库存" else "记录")}}}}
                 IconButton(onSettings){Icon(Icons.Default.Settings,"设置")}
             }
@@ -143,11 +148,11 @@ private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit
                 Text(when{state.showSettings->"设置";state.showForm->if(state.form.editingId==0L)"添加食品" else "编辑食品";else->"食品详情"},style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold,modifier=Modifier.weight(1f))
             }
         }
-    }
+    }}
 }
 
-@Composable private fun SaveBar(editing: Boolean, saving: Boolean, onSave: () -> Unit, onSaveAndContinue: () -> Unit) { Surface(shadowElevation = 10.dp) { BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(12.dp)) { val stacked=!editing&&(maxWidth<320.dp||LocalDensity.current.fontScale>=1.3f);if(stacked)Column(verticalArrangement=Arrangement.spacedBy(8.dp)){OutlinedButton(onSaveAndContinue,Modifier.fillMaxWidth().heightIn(min=54.dp),enabled=!saving){Text("保存并继续")};Button(onSave,Modifier.fillMaxWidth().heightIn(min=54.dp),enabled=!saving){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else "  保存")}}else Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){if(!editing)OutlinedButton(onSaveAndContinue,Modifier.weight(1f).heightIn(min=54.dp),enabled=!saving){Text("保存并继续")};Button(onSave,Modifier.weight(1f).heightIn(min=54.dp),enabled=!saving){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else if(editing)"  保存修改" else "  保存")}}} } }
-@Composable private fun SelectionBar(onConsume: () -> Unit, onDiscard: () -> Unit, onMove: () -> Unit) { Surface(shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(8.dp), horizontalArrangement = Arrangement.SpaceEvenly) { TextButton(onConsume) { Icon(Icons.Default.Done, null); Text(" 吃完") }; TextButton(onDiscard, modifier = Modifier.testTag("batch-discard")) { Icon(Icons.Default.DeleteSweep, null); Text(" 丢弃") }; TextButton(onMove) { Icon(Icons.Default.Place, null); Text(" 移动") } } } }
+@Composable private fun SaveBar(editing: Boolean, saving: Boolean, onSave: () -> Unit, onSaveAndContinue: () -> Unit) { Surface(color=AppTheme.colors.glassStrong,shadowElevation = 10.dp) { BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(AppSpacing.md)) { val stacked=!editing&&(maxWidth<320.dp||LocalDensity.current.fontScale>=1.3f);if(stacked)Column(verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)){OutlinedButton(onSaveAndContinue,Modifier.fillMaxWidth().heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Text("保存并继续")};Button(onSave,Modifier.fillMaxWidth().heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else "  保存")}}else Row(horizontalArrangement=Arrangement.spacedBy(AppSpacing.sm)){if(!editing)OutlinedButton(onSaveAndContinue,Modifier.weight(1f).heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Text("保存并继续")};Button(onSave,Modifier.weight(1f).heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else if(editing)"  保存修改" else "  保存")}}} } }
+@Composable private fun SelectionBar(onConsume: () -> Unit, onDiscard: () -> Unit, onMove: () -> Unit) { Surface(color=AppTheme.colors.glassStrong,shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(AppSpacing.sm), horizontalArrangement = Arrangement.SpaceEvenly) { TextButton(onConsume,Modifier.heightIn(min=AppSizes.touch)) { Icon(Icons.Default.Done, null); Text(" 吃完") }; TextButton(onDiscard, modifier = Modifier.heightIn(min=AppSizes.touch).testTag("batch-discard")) { Icon(Icons.Default.DeleteSweep, null); Text(" 丢弃") }; TextButton(onMove,Modifier.heightIn(min=AppSizes.touch)) { Icon(Icons.Default.Place, null); Text(" 移动") } } } }
 
 @Composable private fun ConfirmDeleteDialog(item: FoodItem, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(dismiss, title = { Text("永久删除 ${item.name}？") }, text = { Text("删除后无法恢复。") }, confirmButton = { TextButton(confirm) { Text("删除", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
 @Composable private fun ZeroQuantityDialog(item: FoodItem, dismiss: () -> Unit, consume: () -> Unit, discard: () -> Unit) { AlertDialog(dismiss, title = { Text("${item.name} 数量已归零") }, text = { Text("请选择这件食品的处理结果。") }, confirmButton = { TextButton(consume) { Text("已吃完") } }, dismissButton = { Row { TextButton(dismiss) { Text("取消") }; TextButton(discard) { Text("已丢弃", color = MaterialTheme.colorScheme.error) } } }) }

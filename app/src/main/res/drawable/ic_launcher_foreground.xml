@@ -4,12 +4,13 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
-    <!-- Flat, single-purpose refrigerator glyph. -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M35,25c0,-3.3 2.7,-6 6,-6h26c3.3,0 6,2.7 6,6v59H35z" />
-    <!-- The split between freezer and refrigerator doors. -->
-    <path android:fillColor="#BBD4FF" android:pathData="M35,42h38v4H35z" />
-    <!-- Simple vertical door handles. -->
-    <path android:fillColor="#2563EB" android:pathData="M63,29h4v9h-4zM63,51h4v19h-4z" />
-    <!-- Small feet keep the appliance silhouette grounded. -->
-    <path android:fillColor="#FFFFFFFF" android:pathData="M38,84h7v5h-7zM63,84h7v5h-7z" />
+    <!-- Open time ring: a clear expiry-tracking cue behind the refrigerator. -->
+    <path android:fillColor="#00000000" android:strokeColor="#FF2870DC" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M54,18a36,36 0,1 0,0.1,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M32,35c0,-3.9 3.1,-7 7,-7h27c3.9,0 7,3.1 7,7v48H32z" />
+    <!-- Freezer divide and blue hardware retain a flat refrigerator silhouette. -->
+    <path android:fillColor="#FF2870DC" android:pathData="M32,47h41v3H32zM39,35h4v8h-4zM39,53h4v15h-4z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M35,83h7v5h-7zM63,83h7v5h-7z" />
+    <!-- Clock badge: deliberately large enough to remain recognizable on the Home Screen. -->
+    <path android:fillColor="#FF1765D8" android:pathData="M72,64a15,15 0,1 0,0.1,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M70,55h4v10l6,3l-2,3l-8,-4z" />
 </vector>

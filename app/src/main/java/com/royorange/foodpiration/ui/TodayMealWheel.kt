@@ -24,6 +24,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,6 +35,10 @@ import androidx.compose.ui.window.DialogProperties
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.domain.FoodDates
+import com.royorange.foodpiration.ui.theme.AppRadii
+import com.royorange.foodpiration.ui.theme.AppSizes
+import com.royorange.foodpiration.ui.theme.AppSpacing
+import com.royorange.foodpiration.ui.theme.AppTheme
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
@@ -66,12 +73,12 @@ fun TodayMealWheel(state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
 
     Dialog(onDismissRequest = { if (!spinning) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
         Surface(Modifier.fillMaxSize().testTag("meal-wheel"), color = MaterialTheme.colorScheme.background) {
-            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
-                Row(Modifier.fillMaxWidth().heightIn(min = 64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = AppSpacing.xl), horizontalAlignment = Alignment.CenterHorizontally) {
+                Row(Modifier.fillMaxWidth().heightIn(min = AppSizes.topBar), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onDismiss, enabled = !spinning) { Icon(Icons.Default.Close, "关闭今天吃什么") }
                     Text("今天吃什么", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 }
-                Text("临期食品拥有更高的转中机会", color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text("临期食品拥有更高的转中机会", color = AppTheme.colors.textSecondary)
                 Text(if (active.size > 3) "库存超过 3 种：不会重复最近两次结果" else "库存不超过 3 种：允许重复结果", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(top = 4.dp))
                 Spacer(Modifier.height(16.dp))
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
@@ -80,8 +87,8 @@ fun TodayMealWheel(state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
                 }
                 Spacer(Modifier.height(12.dp))
                 result?.let { item ->
-                    Card(shape = RoundedCornerShape(20.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-                        Column(Modifier.fillMaxWidth().padding(16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+                    Card(Modifier.semantics{liveRegion=LiveRegionMode.Polite},shape = RoundedCornerShape(AppRadii.large), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+                        Column(Modifier.fillMaxWidth().padding(AppSpacing.lg), horizontalAlignment = Alignment.CenterHorizontally) {
                             Text("今天吃", style = MaterialTheme.typography.labelLarge, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text("${foodEmoji(item.name, item.tag)}  ${item.name}", style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.onPrimaryContainer)
                             Text(mealExpiryLabel(item), color = MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha = .75f))
@@ -89,7 +96,7 @@ fun TodayMealWheel(state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
                         }
                     }
                 }
-                Button(::spin, Modifier.fillMaxWidth().heightIn(min = 56.dp).padding(bottom = 4.dp).testTag("spin-meal-wheel"), enabled = active.isNotEmpty() && !spinning) {
+                Button(::spin, Modifier.fillMaxWidth().heightIn(min = AppSizes.controlLarge).padding(bottom = AppSpacing.xs).testTag("spin-meal-wheel"), enabled = active.isNotEmpty() && !spinning,shape=RoundedCornerShape(AppRadii.medium)) {
                     Icon(Icons.Default.RestaurantMenu, null)
                     Text(when { spinning -> "  转动中…"; result == null -> "  开始转动"; else -> "  再转一次" })
                 }

@@ -15,6 +15,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.royorange.foodpiration.data.*
 import com.royorange.foodpiration.domain.FoodDates
+import com.royorange.foodpiration.ui.theme.AppRadii
+import com.royorange.foodpiration.ui.theme.AppSizes
+import com.royorange.foodpiration.ui.theme.AppSpacing
+import com.royorange.foodpiration.ui.theme.AppTheme
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -24,13 +28,13 @@ import java.time.format.FormatStyle
 @Composable
 fun FoodDetailScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDelete: (FoodItem) -> Unit) {
     val item = state.detailFood ?: return
-    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
-        Card(shape = RoundedCornerShape(24.dp), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
-            Column(Modifier.fillMaxWidth().padding(20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
+    Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSpacing.lg), verticalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
+        Card(shape = RoundedCornerShape(AppRadii.xLarge), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+            Column(Modifier.fillMaxWidth().padding(AppSpacing.xl), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (item.photoPath != null) PhotoPreview(item.photoPath) else FoodCategoryAvatar(item.name,item.tag)
-                Text(item.name, style = MaterialTheme.typography.headlineSmall, fontWeight = FontWeight.Bold, modifier = Modifier.padding(top = 12.dp))
-                Text(detailStatus(item), color = MaterialTheme.colorScheme.primary, fontWeight = FontWeight.SemiBold)
-                if (item.customLabel != null) Surface(shape=RoundedCornerShape(8.dp),color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.padding(top=8.dp)){Text("🏷️ ${item.customLabel}",modifier=Modifier.padding(horizontal=12.dp,vertical=7.dp),style=MaterialTheme.typography.labelLarge)}
+                Text(item.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = AppSpacing.md))
+                Text(detailStatus(item), color = detailStatusColor(item), style=MaterialTheme.typography.titleSmall)
+                if (item.customLabel != null) Surface(shape=RoundedCornerShape(AppRadii.small),color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.padding(top=AppSpacing.sm)){Text("🏷️ ${item.customLabel}",modifier=Modifier.padding(horizontal=AppSpacing.md,vertical=AppSpacing.sm),style=MaterialTheme.typography.labelLarge)}
             }
         }
         FormSection("食品信息", Icons.Default.Info) {
@@ -41,8 +45,8 @@ fun FoodDetailScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDe
             item.quantity?.let { DetailRow("数量", "$it ${item.quantityUnit.orEmpty()}".trim()) }
         }
         AdaptiveActions(
-            { modifier -> Button({ vm.edit(item) }, modifier, contentPadding = PaddingValues(horizontal = 12.dp)) { Icon(Icons.Default.Edit, null); Spacer(Modifier.width(6.dp)); Text("编辑") } },
-            { modifier -> FilledTonalButton({ vm.repurchase(item) }, modifier, contentPadding = PaddingValues(horizontal = 12.dp)) { Icon(Icons.Default.AddShoppingCart, null); Spacer(Modifier.width(6.dp)); Text("再次购买") } },
+            { modifier -> Button({ vm.edit(item) }, modifier.heightIn(min=AppSizes.control), shape=RoundedCornerShape(AppRadii.medium), contentPadding = PaddingValues(horizontal = AppSpacing.md)) { Icon(Icons.Default.Edit, null); Spacer(Modifier.width(AppSpacing.sm)); Text("编辑") } },
+            { modifier -> FilledTonalButton({ vm.repurchase(item) }, modifier.heightIn(min=AppSizes.control), shape=RoundedCornerShape(AppRadii.medium), contentPadding = PaddingValues(horizontal = AppSpacing.md)) { Icon(Icons.Default.AddShoppingCart, null); Spacer(Modifier.width(AppSpacing.sm)); Text("再次购买") } },
         )
         if (item.status == FoodStatus.ACTIVE) AdaptiveActions(
             { modifier -> OutlinedButton({ vm.consume(item) }, modifier) { Text("标记吃完") } },
@@ -72,6 +76,11 @@ private fun detailStatus(item: FoodItem): String = when (item.status) {
     FoodStatus.CONSUMED -> "已吃完"
     FoodStatus.DISCARDED -> "已丢弃"
     FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalDate.now(), item.expiryDate).let { when { it < 0 -> "已过期 ${-it} 天"; it == 0 -> "今天到期"; else -> "剩 $it 天" } }
+}
+@Composable private fun detailStatusColor(item: FoodItem) = when(item.status){
+    FoodStatus.CONSUMED -> AppTheme.colors.expiryInactive
+    FoodStatus.DISCARDED -> AppTheme.colors.expiryExpired
+    FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalDate.now(),item.expiryDate).let { when { it < 0 -> AppTheme.colors.expiryExpired; it == 0 -> AppTheme.colors.expiryToday; it <= 7 -> AppTheme.colors.expiryWeek; it <= 30 -> AppTheme.colors.expiryMonth; else -> AppTheme.colors.expiryLater } }
 }
 private fun eventLabel(event: FoodEvent) = when (event.type) {
     FoodEventType.CREATED -> "添加食品"
