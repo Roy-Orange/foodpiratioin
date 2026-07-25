@@ -72,7 +72,7 @@ fun TodayMealWheel(state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
     }
 
     Dialog(onDismissRequest = { if (!spinning) onDismiss() }, properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)) {
-        Surface(Modifier.fillMaxSize().testTag("meal-wheel"), color = MaterialTheme.colorScheme.background) {
+        Surface(Modifier.fillMaxSize().edgeSwipeBack(enabled=!spinning,onBack=onDismiss).testTag("meal-wheel"), color = MaterialTheme.colorScheme.background) {
             Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = AppSpacing.xl), horizontalAlignment = Alignment.CenterHorizontally) {
                 Row(Modifier.fillMaxWidth().heightIn(min = AppSizes.topBar), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(onDismiss, enabled = !spinning) { Icon(Icons.Default.Close, "关闭今天吃什么") }

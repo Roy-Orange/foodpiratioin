@@ -1,21 +1,29 @@
-@file:OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
+@file:OptIn(
+    androidx.compose.foundation.ExperimentalFoundationApi::class,
+    androidx.compose.material3.ExperimentalMaterial3Api::class,
+)
 
 package com.royorange.foodpiration.ui
 
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.platform.LocalDensity
@@ -34,9 +42,23 @@ import java.time.LocalDate
 fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDelete: (FoodItem) -> Unit, onZeroQuantity: (FoodItem) -> Unit) {
     val appColors = AppTheme.colors
     var showTodayMeal by remember { mutableStateOf(false) }
-    LazyColumn(modifier.fillMaxSize(), contentPadding = PaddingValues(start = AppSpacing.lg, end = AppSpacing.lg, top = AppSpacing.md, bottom = 96.dp), verticalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
-        item { ExpiryOverview(state, vm) { showTodayMeal = true } }
-        item { SearchAndFilters(state, vm) }
+    var showFilters by remember { mutableStateOf(false) }
+    var overviewExpanded by rememberSaveable { mutableStateOf(false) }
+    val listState=rememberLazyListState()
+    LazyColumn(state=listState,modifier=modifier.fillMaxSize(),contentPadding=PaddingValues(start=AppSpacing.lg,end=AppSpacing.lg,top=AppSpacing.xs,bottom=96.dp),verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) {
+        item(key="inventory-overview") {
+            if(overviewExpanded) CompactExpiryOverview(state,vm){showTodayMeal=true}
+            else OverviewRevealHint {
+                overviewExpanded=true
+                vm.refreshInventory()
+            }
+        }
+        stickyHeader(key="inventory-search") {
+            Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.background) {
+                SearchFilterBar(state,vm,{showFilters=true},Modifier.padding(vertical=AppSpacing.xs))
+            }
+        }
+        if(state.hasFilters)item(key="active-filters"){ActiveFilterChips(state,vm)}
         if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, vm::openNew) { vm.clearFilters(false) } }
         else {
             foodSection("已过期", state.expiredFoods, appColors.expiryExpired, state, vm, onDelete, onZeroQuantity)
@@ -45,6 +67,7 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
             foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity)
         }
     }
+    if(showFilters)FilterSheet(state,vm){showFilters=false}
     if(showTodayMeal)TodayMealWheel(state,vm){showTodayMeal=false}
 }
 
@@ -54,28 +77,75 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
     items(foods,key={it.uuid}) { item -> FoodSwipeCard(item, vm, onDelete, onZeroQuantity, state.selectionMode, item.id in state.selectedFoodIds, { vm.toggleSelection(item.id) }) }
 }
 
-@Composable private fun ExpiryOverview(state: UiState, vm: MainViewModel, onTodayMeal:()->Unit) {
-    val active=state.foods.filter{it.status==FoodStatus.ACTIVE};val today=LocalDate.now()
-    val week=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..7};val month=active.count{FoodDates.daysBetween(today,it.expiryDate) in 8..30}
-    Card(shape=RoundedCornerShape(AppRadii.xLarge),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) { Column(Modifier.padding(AppSpacing.xl)) {
-        Text("先吃什么？",style=MaterialTheme.typography.titleLarge,color=MaterialTheme.colorScheme.onPrimaryContainer)
-        Text("优先处理临期食品，减少浪费",color=MaterialTheme.colorScheme.onPrimaryContainer.copy(alpha=.75f));Spacer(Modifier.height(14.dp))
-        BoxWithConstraints(Modifier.fillMaxWidth()) { val stacked=maxWidth<300.dp||LocalDensity.current.fontScale>=1.5f
-            if(stacked)Column(verticalArrangement=Arrangement.spacedBy(6.dp)){OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.ALL)};OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.WEEK)};OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.fillMaxWidth()){vm.setWindow(ExpiryWindow.MONTH)}}
-            else Row(horizontalArrangement=Arrangement.spacedBy(8.dp)){OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.ALL)};OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.WEEK)};OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.MONTH)}}
-        }
-        FilledTonalButton(onTodayMeal,Modifier.fillMaxWidth().padding(top=AppSpacing.md).heightIn(min=AppSizes.control).testTag("today-meal"),enabled=active.isNotEmpty(),shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Casino,null);Text(" 今天吃什么")}
-    } }
+@Composable private fun OverviewRevealHint(onReveal:()->Unit) {
+    val density=LocalDensity.current
+    val currentReveal by rememberUpdatedState(onReveal)
+    Row(
+        Modifier.fillMaxWidth().heightIn(min=36.dp).testTag("overview-hint").clickable(onClick=onReveal).pointerInput(Unit){
+            val threshold=with(density){24.dp.toPx()}
+            var distance=0f
+            var triggered=false
+            detectVerticalDragGestures(
+                onDragStart={distance=0f;triggered=false},
+                onVerticalDrag={change,amount->
+                    distance+=amount
+                    if(!triggered&&distance<=-threshold){
+                        triggered=true
+                        change.consume()
+                        currentReveal()
+                    }
+                },
+            )
+        }.padding(horizontal=AppSpacing.xs),
+        verticalAlignment=Alignment.CenterVertically,
+        horizontalArrangement=Arrangement.Center,
+    ){
+        Icon(Icons.Default.KeyboardArrowUp,null,Modifier.size(AppSizes.iconSmall),tint=AppTheme.colors.textSecondary)
+        Text("上滑刷新并展开库存概览",style=MaterialTheme.typography.bodySmall,color=AppTheme.colors.textSecondary)
+    }
 }
 
-@Composable private fun OverviewMetric(label:String,value:Int,selected:Boolean,modifier:Modifier,onClick:()->Unit) { Surface(modifier.clickable(onClick=onClick),shape=RoundedCornerShape(AppRadii.medium),color=if(selected)AppTheme.colors.surfacePrimary.copy(alpha=.92f)else Color.Transparent) { Column(Modifier.padding(horizontal=AppSpacing.sm,vertical=AppSpacing.sm),horizontalAlignment=Alignment.CenterHorizontally){Text(value.toString(),style=MaterialTheme.typography.headlineSmall);Text(label,style=MaterialTheme.typography.labelMedium)} } }
+@Composable private fun CompactExpiryOverview(state: UiState, vm: MainViewModel, onTodayMeal:()->Unit) {
+    val active=state.foods.filter{it.status==FoodStatus.ACTIVE};val today=LocalDate.now()
+    val week=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..7};val month=active.count{FoodDates.daysBetween(today,it.expiryDate) in 8..30}
+    Card(shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
+        Row(Modifier.fillMaxWidth().heightIn(min=68.dp).padding(AppSpacing.xs),verticalAlignment=Alignment.CenterVertically){
+            OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.ALL)}
+            OverviewMetric("7 天内",week,state.filter.window==ExpiryWindow.WEEK,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.WEEK)}
+            OverviewMetric("30 天内",month,state.filter.window==ExpiryWindow.MONTH,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.MONTH)}
+            Surface(
+                modifier=Modifier.weight(1f).heightIn(min=56.dp).testTag("today-meal").clickable(enabled=active.isNotEmpty(),onClick=onTodayMeal),
+                shape=RoundedCornerShape(AppRadii.medium),
+                color=Color.Transparent,
+            ){
+                Column(Modifier.padding(horizontal=AppSpacing.xs,vertical=AppSpacing.sm),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){
+                    Icon(Icons.Default.Casino,"今天吃什么",Modifier.size(AppSizes.icon),tint=if(active.isNotEmpty())MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha=.38f))
+                    Text("今天吃",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Clip)
+                }
+            }
+        }
+    }
+}
+
+@Composable private fun OverviewMetric(label:String,value:Int,selected:Boolean,modifier:Modifier,onClick:()->Unit) { Surface(modifier.heightIn(min=56.dp).clickable(onClick=onClick),shape=RoundedCornerShape(AppRadii.medium),color=if(selected)AppTheme.colors.surfacePrimary.copy(alpha=.92f)else Color.Transparent) { Column(Modifier.padding(horizontal=AppSpacing.xs,vertical=AppSpacing.xs),horizontalAlignment=Alignment.CenterHorizontally,verticalArrangement=Arrangement.Center){Text(value.toString(),style=MaterialTheme.typography.titleMedium);Text(label,style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Clip)} } }
 
 @Composable fun SearchAndFilters(state:UiState,vm:MainViewModel) {
     var showFilters by remember{mutableStateOf(false)}
-    Column(verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) { Row(verticalAlignment=Alignment.CenterVertically) {
-        OutlinedTextField(state.filter.query,vm::setQuery,Modifier.weight(1f).heightIn(min=AppSizes.control),placeholder={Text("搜索名称、类别或标签")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(AppRadii.medium));Spacer(Modifier.width(AppSpacing.sm));Box{FilledTonalIconButton({showFilters=true},Modifier.size(AppSizes.control)){Icon(Icons.Default.Tune,"筛选")};if(state.hasFilters)Badge(Modifier.align(Alignment.TopEnd)){Text("!")}}
+    Column(verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) {
+        SearchFilterBar(state,vm,{showFilters=true})
+        ActiveFilterChips(state,vm)
     }
-        if(state.hasFilters) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
+    if(showFilters)FilterSheet(state,vm){showFilters=false}
+}
+
+@Composable private fun SearchFilterBar(state:UiState,vm:MainViewModel,onShowFilters:()->Unit,modifier:Modifier=Modifier) {
+    Row(modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
+        OutlinedTextField(state.filter.query,vm::setQuery,Modifier.weight(1f).heightIn(min=AppSizes.control),placeholder={Text("搜索名称、类别或标签")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(AppRadii.medium));Spacer(Modifier.width(AppSpacing.sm));Box{FilledTonalIconButton(onShowFilters,Modifier.size(AppSizes.control)){Icon(Icons.Default.Tune,"筛选")};if(state.hasFilters)Badge(Modifier.align(Alignment.TopEnd)){Text("!")}}
+    }
+}
+
+@Composable private fun ActiveFilterChips(state:UiState,vm:MainViewModel) {
+    if(state.hasFilters) LazyRow(horizontalArrangement=Arrangement.spacedBy(8.dp)) {
             if(state.filter.window!=ExpiryWindow.ALL)item{InputChip(true,{vm.setWindow(ExpiryWindow.ALL)},{Text(windowLabel(state.filter.window))},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             items(state.filter.tags.toList()){value->InputChip(true,{vm.toggleTag(value)},{Text(value)},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             items(state.filter.customLabels.toList()){value->InputChip(true,{vm.toggleCustomLabel(value)},{Text("🏷️ $value")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
@@ -83,16 +153,14 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
             items(state.filter.quantityUnits.toList()){value->InputChip(true,{vm.toggleQuantityUnit(value)},{Text("单位：$value")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             if(state.filter.sort!=FoodSort.EXPIRY)item{InputChip(true,{vm.setSort(FoodSort.EXPIRY)},{Text(if(state.filter.sort==FoodSort.NAME)"按名称" else "按标签")},trailingIcon={Icon(Icons.Default.Close,"移除")})}
             if(!state.filter.ascending)item{InputChip(true,{vm.setAscending(true)},{Text("由远到近")},trailingIcon={Icon(Icons.Default.Close,"移除")})};item{AssistChip({vm.clearFilters()},{Text("清除")})}
-        }
     }
-    if(showFilters)FilterSheet(state,vm){showFilters=false}
 }
 
 private fun windowLabel(window:ExpiryWindow)=when(window){ExpiryWindow.ALL->"全部";ExpiryWindow.WEEK->"7 天内";ExpiryWindow.MONTH->"30 天内";ExpiryWindow.LATER->"30 天后"}
 
 @Composable private fun FilterSheet(state:UiState,vm:MainViewModel,onDismiss:()->Unit) {
     ModalBottomSheet(onDismiss,shape=RoundedCornerShape(topStart=AppRadii.xLarge,topEnd=AppRadii.xLarge),containerColor=AppTheme.colors.glassStrong) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).edgeSwipeBack(onBack=onDismiss).navigationBarsPadding()) {
             Text("筛选与排序",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(horizontal=AppSpacing.xl,vertical=AppSpacing.sm))
             LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(horizontal=20.dp,vertical=4.dp)) {
                 item { Text("到期时间",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ExpiryWindow.entries.forEach{value->FilterChip(value==state.filter.window,{vm.setWindow(value)},{Text(windowLabel(value))})}} }

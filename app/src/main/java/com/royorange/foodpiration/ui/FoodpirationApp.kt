@@ -93,6 +93,10 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
     BackHandler(state.detailFoodId != null) { viewModel.closeDetails() }
 
     Scaffold(
+        modifier = Modifier.edgeSwipeBack(
+            enabled = state.showForm || state.detailFoodId != null,
+            onBack = { if(state.showForm)closeForm() else viewModel.closeDetails() },
+        ),
         snackbarHost = { SnackbarHost(snackbar) { data -> Snackbar(data, shape = RoundedCornerShape(AppRadii.medium), containerColor = AppTheme.colors.glassStrong, contentColor = AppTheme.colors.textPrimary) } },
         topBar = { AppTopBar(state, { when { state.showForm -> closeForm(); state.showSettings -> viewModel.closeSettings(); else -> viewModel.closeDetails() } }, viewModel::openSettings, viewModel::selectTab, viewModel::clearSelection, viewModel::selectAllCurrent) },
         bottomBar = {

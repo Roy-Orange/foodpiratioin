@@ -29,14 +29,21 @@ data class FormState(
 
 data class BackupUiState(val summary: BackupSummary? = null, val source: Uri? = null, val shareUri: Uri? = null, val busy: Boolean = false, val message: String? = null)
 
+internal fun choicesByUsage(choices: List<String>, usedValues: List<String?>): List<String> {
+    val counts = usedValues.filterNotNull().groupingBy { it }.eachCount()
+    return choices.distinct().withIndex()
+        .sortedWith(compareByDescending<IndexedValue<String>> { counts[it.value] ?: 0 }.thenBy { it.index })
+        .map { it.value }
+}
+
 data class UiState(
     val tab: AppTab = AppTab.INVENTORY, val showForm: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(),
     val form: FormState = FormState(), val formBaseline: FormState = FormState(), val isSaving: Boolean = false, val reminderTime: ReminderTime = ReminderTime(), val themeMode: AppThemeMode = AppThemeMode.SYSTEM, val selectedFoodIds: Set<Long> = emptySet(), val savedMessage: String? = null, val undoEventIds: List<Long> = emptyList(), val detailEvents: List<FoodEvent> = emptyList(), val customCategories: List<String> = emptyList(), val customLocations: List<String> = emptyList(), val customUnits: List<String> = emptyList(), val backup: BackupUiState = BackupUiState(),
 ) {
-    val categories get() = (DefaultFoodTags + customCategories + foods.sortedByDescending { it.createdAt }.mapNotNull { it.tag }).distinct()
+    val categories get() = choicesByUsage(DefaultFoodTags + customCategories + foods.mapNotNull { it.tag }, foods.map { it.tag })
     val customLabels get() = foods.sortedByDescending { it.createdAt }.mapNotNull { it.customLabel }.distinct()
-    val locations get() = (DefaultFoodLocations + customLocations + foods.sortedByDescending { it.createdAt }.mapNotNull { it.location }).distinct()
-    val quantityUnits get() = (customUnits + foods.sortedByDescending { it.createdAt }.mapNotNull { it.quantityUnit } + DefaultQuantityUnits).distinct()
+    val locations get() = choicesByUsage(DefaultFoodLocations + customLocations + foods.mapNotNull { it.location }, foods.map { it.location })
+    val quantityUnits get() = choicesByUsage(DefaultQuantityUnits + customUnits + foods.mapNotNull { it.quantityUnit }, foods.map { it.quantityUnit })
     val filteredFoods get() = foods.applyFilter(filter)
     val inventoryFoods get() = filteredFoods.filter { it.status == FoodStatus.ACTIVE }
     val expiredFoods get() = inventoryFoods.filter { it.expiryDate.isBefore(LocalDate.now()) }
@@ -88,6 +95,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setAscending(v: Boolean) = mutable.update { it.copy(filter = it.filter.copy(ascending = v)) }
     fun setSort(v: FoodSort) = mutable.update { it.copy(filter = it.filter.copy(sort = v)) }
     fun setWindow(v: ExpiryWindow) = mutable.update { it.copy(filter = it.filter.copy(window = v)) }
+    fun refreshInventory() = viewModelScope.launch {
+        val foods = repository.getAll()
+        mutable.update { it.copy(foods = foods) }
+    }
     fun toggleTag(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(tags = s.filter.tags.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun toggleCustomLabel(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(customLabels = s.filter.customLabels.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun toggleLocation(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(locations = s.filter.locations.toMutableSet().apply { if (!add(v)) remove(v) })) }

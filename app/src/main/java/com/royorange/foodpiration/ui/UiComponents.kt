@@ -7,6 +7,8 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -19,6 +21,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.composed
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
@@ -26,6 +29,7 @@ import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -45,6 +49,7 @@ import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
 import java.time.format.FormatStyle
+import kotlin.math.abs
 
 fun categoryEmoji(tag:String?):String=when(tag){"零食"->"🍪";"饮料"->"🥤";"甜品"->"🍰";"水果"->"🍎";"蔬菜"->"🥬";"乳品"->"🥛";"配料"->"🥣";"调味料"->"🧂";"肉类"->"🥩";"冷冻","冻货"->"❄️";"粉面"->"🍜";else->"🍽️"}
 
@@ -62,10 +67,55 @@ fun foodEmoji(name:String,tag:String?):String {
     return matches.firstOrNull{(keywords,_)->keywords.any{value.contains(it)}}?.second?:categoryEmoji(tag)
 }
 
+fun Modifier.edgeSwipeBack(enabled:Boolean=true,onBack:()->Unit):Modifier = composed {
+    if(!enabled) return@composed this
+    val currentOnBack by rememberUpdatedState(onBack)
+    val density=LocalDensity.current
+    pointerInput(enabled){
+        val edgeWidth=with(density){32.dp.toPx()}
+        val returnDistance=with(density){80.dp.toPx()}
+        awaitEachGesture {
+            val down=awaitFirstDown(requireUnconsumed=false)
+            if(down.position.x>edgeWidth)return@awaitEachGesture
+            val pointerId=down.id
+            val start=down.position
+            while(true){
+                val event=awaitPointerEvent()
+                val change=event.changes.firstOrNull{it.id==pointerId}?:break
+                val horizontal=change.position.x-start.x
+                val vertical=change.position.y-start.y
+                if(horizontal>=returnDistance&&horizontal>abs(vertical)*1.25f){
+                    change.consume()
+                    currentOnBack()
+                    break
+                }
+                if(!change.pressed||horizontal<0f)break
+            }
+        }
+    }
+}
+
 @Composable fun FoodCategoryAvatar(name:String,tag:String?){Surface(Modifier.size(AppSizes.avatar),shape=RoundedCornerShape(AppRadii.medium),color=MaterialTheme.colorScheme.primaryContainer){Box(contentAlignment=Alignment.Center){Text(foodEmoji(name,tag),style=MaterialTheme.typography.headlineSmall)}}}
 @Composable fun FormSection(title:String,icon:ImageVector,content:@Composable ColumnScope.()->Unit){Card(shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=AppTheme.colors.surfacePrimary),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=.28f))){Column(Modifier.fillMaxWidth().padding(AppSpacing.lg)){Row(verticalAlignment=Alignment.CenterVertically){Icon(icon,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(AppSpacing.sm));Text(title,style=MaterialTheme.typography.titleMedium)};Spacer(Modifier.height(AppSpacing.md));content()}}}
 @Composable fun Field(value:String,onValue:(String)->Unit,label:String,modifier:Modifier=Modifier.fillMaxWidth(),keyboard:KeyboardType=KeyboardType.Text){OutlinedTextField(value,onValue,modifier.heightIn(min=AppSizes.control),label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=keyboard),shape=RoundedCornerShape(AppRadii.medium))}
-@Composable fun EditableChoice(label:String,value:String,options:List<String>,modifier:Modifier=Modifier.fillMaxWidth(),onValue:(String)->Unit){var open by remember{mutableStateOf(false)};ExposedDropdownMenuBox(open,{open=it},modifier){OutlinedTextField(value,onValue,Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryEditable).fillMaxWidth().heightIn(min=AppSizes.control),label={Text(label)},singleLine=true,trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(open)},shape=RoundedCornerShape(AppRadii.medium));ExposedDropdownMenu(open,{open=false}){options.filter{value.isBlank()||it.contains(value,true)}.forEach{option->DropdownMenuItem({Text(option)},{onValue(option);open=false})}}}}
+@Composable fun FixedChoice(label:String,value:String,options:List<String>,modifier:Modifier=Modifier.fillMaxWidth(),onValue:(String)->Unit){
+    var open by remember{mutableStateOf(false)}
+    ExposedDropdownMenuBox(open,{open=it},modifier){
+        OutlinedTextField(
+            value=value,
+            onValueChange={},
+            modifier=Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth().heightIn(min=AppSizes.control),
+            label={Text(label)},
+            readOnly=true,
+            singleLine=true,
+            trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(open)},
+            shape=RoundedCornerShape(AppRadii.medium),
+        )
+        ExposedDropdownMenu(open,{open=false}){
+            options.forEach{option->DropdownMenuItem({Text(option)},{onValue(option);open=false})}
+        }
+    }
+}
 
 private val ChoiceChipMinWidth=76.dp
 private val ChoiceChipHeight=AppSizes.touch
