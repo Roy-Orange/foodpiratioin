@@ -78,7 +78,6 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
             if(state.hasFilters)item(key="active-filters"){ActiveFilterChips(state,vm)}
             if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, vm::openNew) { vm.clearFilters(false) } }
             else {
-                foodSection("已过期", state.expiredFoods, appColors.expiryExpired, state, vm, onDelete, onZeroQuantity)
                 foodSection("7 天内", state.weekFoods, appColors.expiryWeek, state, vm, onDelete, onZeroQuantity)
                 foodSection("30 天内", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity)
                 foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity)
@@ -112,7 +111,7 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
 }
 
 @Composable private fun CompactExpiryOverview(state: UiState, vm: MainViewModel, onTodayMeal:()->Unit, onCollapse:()->Unit) {
-    val active=state.foods.filter{it.status==FoodStatus.ACTIVE};val today=LocalDate.now()
+    val active=state.foods.filter{it.status==FoodStatus.ACTIVE&&!it.expiryDate.isBefore(LocalDate.now())};val today=LocalDate.now()
     val week=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..7};val month=active.count{FoodDates.daysBetween(today,it.expiryDate) in 8..30}
     Card(shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
         Row(Modifier.fillMaxWidth().heightIn(min=68.dp).padding(AppSpacing.xs),verticalAlignment=Alignment.CenterVertically){

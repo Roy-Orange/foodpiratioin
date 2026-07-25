@@ -134,7 +134,7 @@ class FoodpirationUiTest {
         composeRule.onNodeWithTag("today-meal").performClick()
         composeRule.onNodeWithTag("meal-wheel").assertIsDisplayed()
         composeRule.onNodeWithText("临期食品拥有更高的转中机会").assertIsDisplayed()
-        composeRule.onNodeWithText("库存不超过 3 种：允许重复结果").assertIsDisplayed()
+        composeRule.onNodeWithText("候选不超过 3 种：允许重复结果").assertIsDisplayed()
     }
 
     @Test fun customCategoryIsAddedAndRemainsAvailable() {

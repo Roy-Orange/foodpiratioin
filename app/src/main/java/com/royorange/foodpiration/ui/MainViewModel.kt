@@ -45,12 +45,12 @@ data class UiState(
     val locations get() = choicesByUsage(DefaultFoodLocations + customLocations + foods.mapNotNull { it.location }, foods.map { it.location })
     val quantityUnits get() = choicesByUsage(DefaultQuantityUnits + customUnits + foods.mapNotNull { it.quantityUnit }, foods.map { it.quantityUnit })
     val filteredFoods get() = foods.applyFilter(filter)
-    val inventoryFoods get() = filteredFoods.filter { it.status == FoodStatus.ACTIVE }
-    val expiredFoods get() = inventoryFoods.filter { it.expiryDate.isBefore(LocalDate.now()) }
+    val inventoryFoods get() = filteredFoods.filter { it.status == FoodStatus.ACTIVE && !it.expiryDate.isBefore(LocalDate.now()) }
+    val expiredFoods get() = filteredFoods.filter { it.status == FoodStatus.ACTIVE && it.expiryDate.isBefore(LocalDate.now()) }
     val weekFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) in 0..7 }
     val monthFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) in 8..30 }
     val laterFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) > 30 }
-    val activeFoods get() = inventoryFoods.filterNot { it.expiryDate.isBefore(LocalDate.now()) }
+    val activeFoods get() = inventoryFoods
     val consumedFoods get() = filteredFoods.filter { it.status == FoodStatus.CONSUMED }.sortedByDescending { it.consumedAt }
     val discardedFoods get() = filteredFoods.filter { it.status == FoodStatus.DISCARDED }.sortedByDescending { it.consumedAt }
     val hasFilters get() = filter.query.isNotBlank() || filter.tags.isNotEmpty() || filter.customLabels.isNotEmpty() || filter.locations.isNotEmpty() || filter.quantityUnits.isNotEmpty() || filter.window != ExpiryWindow.ALL || filter.sort != FoodSort.EXPIRY || !filter.ascending
@@ -209,9 +209,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         mutable.update { it.copy(themeMode = mode) }
     }
 
-    fun pickTodayMeal(): FoodItem? {
+    fun pickTodayMeal(candidates: List<FoodItem> = state.value.activeFoods): FoodItem? {
         val history = appPreferences.getString("meal_picker_history", "").orEmpty().split(',').mapNotNull(String::toLongOrNull).takeLast(2)
-        val result = FoodPicker.choose(state.value.foods, history) ?: return null
+        val result = FoodPicker.choose(candidates, history) ?: return null
         appPreferences.edit().putString("meal_picker_history", (history + result.id).takeLast(2).joinToString(",")).apply()
         return result
     }
@@ -265,7 +265,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val matching = state.value.foods.filter(matches)
         if (matching.isEmpty()) return
         closeForm()
-        mutable.update { it.copy(tab = if (matching.any { food -> food.status == FoodStatus.ACTIVE }) AppTab.INVENTORY else AppTab.HISTORY, filter = filter) }
+        mutable.update { state ->
+            val today = LocalDate.now()
+            state.copy(
+                tab = if (matching.any { food -> food.status == FoodStatus.ACTIVE && !food.expiryDate.isBefore(today) }) AppTab.INVENTORY else AppTab.HISTORY,
+                filter = filter,
+            )
+        }
     }
     private fun updateDictionaries(key: String, values: List<String>) = mutable.update { state -> when (key) {
         "categories" -> state.copy(customCategories = values)
@@ -290,7 +296,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun openFood(id: Long) = viewModelScope.launch {
         repository.get(id)?.let { item ->
-            mutable.update { it.copy(showSettings=false, tab=if(item.status==FoodStatus.ACTIVE) AppTab.INVENTORY else AppTab.HISTORY) }
+            mutable.update {
+                val isCurrentInventory = item.status == FoodStatus.ACTIVE && !item.expiryDate.isBefore(LocalDate.now())
+                it.copy(showSettings=false, tab=if(isCurrentInventory) AppTab.INVENTORY else AppTab.HISTORY)
+            }
             openDetails(item)
         }
     }

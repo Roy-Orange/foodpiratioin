@@ -55,6 +55,21 @@ object FoodQuantities {
 }
 
 object FoodPicker {
+    fun scopedCandidates(
+        items: List<FoodItem>,
+        tags: Set<String> = emptySet(),
+        customLabels: Set<String> = emptySet(),
+        locations: Set<String> = emptySet(),
+        selectedIds: Set<Long>? = null,
+    ): List<FoodItem> = items.asSequence()
+        .filter { it.status == FoodStatus.ACTIVE }
+        .filter { selectedIds == null || it.id in selectedIds }
+        .filter { tags.isEmpty() || it.tag in tags }
+        .filter { customLabels.isEmpty() || it.customLabel in customLabels }
+        .filter { locations.isEmpty() || it.location in locations }
+        .sortedBy { it.expiryDate }
+        .toList()
+
     fun candidates(items: List<FoodItem>, previousIds: List<Long>): List<FoodItem> {
         val active = items.filter { it.status == FoodStatus.ACTIVE }
         if (active.size <= 3) return active

@@ -140,4 +140,32 @@ class FoodLogicTest {
         assertEquals(10,FoodPicker.expiryWeight(FoodItem(name="今天",expiryDate=today),today))
         assertEquals(1,FoodPicker.expiryWeight(FoodItem(name="很久",expiryDate=today.plusDays(60)),today))
     }
+
+    @Test fun `meal picker scope combines multiple tags and locations`() {
+        val date = LocalDate.of(2026, 8, 1)
+        val foods = listOf(
+            FoodItem(id=1,name="牛奶",tag="饮料",customLabel="早餐",location="冰箱",expiryDate=date),
+            FoodItem(id=2,name="果汁",tag="饮料",location="柜子",expiryDate=date),
+            FoodItem(id=3,name="苹果",tag="水果",customLabel="早餐",location="冰箱",expiryDate=date),
+            FoodItem(id=4,name="面包",tag="主食",location="外面",expiryDate=date,status=FoodStatus.CONSUMED),
+        )
+
+        assertEquals(
+            listOf(1L, 3L),
+            FoodPicker.scopedCandidates(
+                foods,
+                tags=setOf("饮料", "水果"),
+                customLabels=setOf("早餐"),
+                locations=setOf("冰箱"),
+            ).map { it.id },
+        )
+    }
+
+    @Test fun `meal picker scope supports an explicit empty or partial selection`() {
+        val date = LocalDate.of(2026, 8, 1)
+        val foods = (1L..3L).map { FoodItem(id=it,name="食品$it",expiryDate=date) }
+
+        assertEquals(emptyList<FoodItem>(), FoodPicker.scopedCandidates(foods, selectedIds=emptySet()))
+        assertEquals(listOf(1L, 3L), FoodPicker.scopedCandidates(foods, selectedIds=setOf(1L, 3L)).map { it.id })
+    }
 }
