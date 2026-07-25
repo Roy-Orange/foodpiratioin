@@ -149,7 +149,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
 
 @Composable private fun SearchFilterBar(state:UiState,vm:MainViewModel,onShowFilters:()->Unit,modifier:Modifier=Modifier) {
     Row(modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically) {
-        OutlinedTextField(state.filter.query,vm::setQuery,Modifier.weight(1f).heightIn(min=AppSizes.control),placeholder={Text("搜索名称、类别或标签")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(AppRadii.medium));Spacer(Modifier.width(AppSpacing.sm));Box{FilledTonalIconButton(onShowFilters,Modifier.size(AppSizes.control)){Icon(Icons.Default.Tune,"筛选")};if(state.hasFilters)Badge(Modifier.align(Alignment.TopEnd)){Text("!")}}
+        OutlinedTextField(state.filter.query,vm::setQuery,Modifier.weight(1f).heightIn(min=AppSizes.control),placeholder={Text("搜索名称、类别或标签")},leadingIcon={Icon(Icons.Default.Search,null)},singleLine=true,shape=RoundedCornerShape(AppRadii.medium));Spacer(Modifier.width(AppSpacing.sm))
+        if(state.hasFilters)FilledIconButton(onShowFilters,Modifier.size(AppSizes.control)){Icon(Icons.Default.Tune,"筛选（已启用）")}
+        else FilledTonalIconButton(onShowFilters,Modifier.size(AppSizes.control)){Icon(Icons.Default.Tune,"筛选")}
     }
 }
 
