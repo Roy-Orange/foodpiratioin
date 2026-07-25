@@ -37,7 +37,7 @@ internal fun choicesByUsage(choices: List<String>, usedValues: List<String?>): L
 }
 
 data class UiState(
-    val tab: AppTab = AppTab.INVENTORY, val showForm: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(),
+    val tab: AppTab = AppTab.INVENTORY, val showForm: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(), val isRefreshingInventory: Boolean = false,
     val form: FormState = FormState(), val formBaseline: FormState = FormState(), val isSaving: Boolean = false, val reminderTime: ReminderTime = ReminderTime(), val themeMode: AppThemeMode = AppThemeMode.SYSTEM, val selectedFoodIds: Set<Long> = emptySet(), val savedMessage: String? = null, val undoEventIds: List<Long> = emptyList(), val detailEvents: List<FoodEvent> = emptyList(), val customCategories: List<String> = emptyList(), val customLocations: List<String> = emptyList(), val customUnits: List<String> = emptyList(), val backup: BackupUiState = BackupUiState(),
 ) {
     val categories get() = choicesByUsage(DefaultFoodTags + customCategories + foods.mapNotNull { it.tag }, foods.map { it.tag })
@@ -96,8 +96,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun setSort(v: FoodSort) = mutable.update { it.copy(filter = it.filter.copy(sort = v)) }
     fun setWindow(v: ExpiryWindow) = mutable.update { it.copy(filter = it.filter.copy(window = v)) }
     fun refreshInventory() = viewModelScope.launch {
-        val foods = repository.getAll()
-        mutable.update { it.copy(foods = foods) }
+        mutable.update { it.copy(isRefreshingInventory = true) }
+        try {
+            val foods = repository.getAll()
+            mutable.update { it.copy(foods = foods) }
+        } finally {
+            mutable.update { it.copy(isRefreshingInventory = false) }
+        }
     }
     fun toggleTag(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(tags = s.filter.tags.toMutableSet().apply { if (!add(v)) remove(v) })) }
     fun toggleCustomLabel(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(customLabels = s.filter.customLabels.toMutableSet().apply { if (!add(v)) remove(v) })) }

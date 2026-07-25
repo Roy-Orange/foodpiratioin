@@ -14,7 +14,7 @@ import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.swipeLeft
 import androidx.compose.ui.test.swipeRight
-import androidx.compose.ui.test.swipeUp
+import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.semantics.SemanticsActions
@@ -102,8 +102,12 @@ class FoodpirationUiTest {
     @Test fun todayMealButtonOpensWeightedWheel() {
         resetData()
         seedFood("转盘牛奶")
-        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("overview-hint").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("overview-hint").performTouchInput { swipeUp() }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("inventory-pull-refresh").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("inventory-pull-refresh").performTouchInput { swipeDown() }
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("today-meal").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("collapse-overview").performClick()
+        composeRule.onNodeWithTag("overview-hint").assertIsDisplayed()
+        composeRule.onNodeWithTag("inventory-pull-refresh").performTouchInput { swipeDown() }
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("today-meal").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("today-meal").performClick()
         composeRule.onNodeWithTag("meal-wheel").assertIsDisplayed()

@@ -6,7 +6,6 @@
 package com.royorange.foodpiration.ui
 
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -16,17 +15,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
+import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.platform.LocalDensity
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.domain.ExpiryWindow
@@ -45,26 +43,35 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
     var showFilters by remember { mutableStateOf(false) }
     var overviewExpanded by rememberSaveable { mutableStateOf(false) }
     val listState=rememberLazyListState()
-    LazyColumn(state=listState,modifier=modifier.fillMaxSize(),contentPadding=PaddingValues(start=AppSpacing.lg,end=AppSpacing.lg,top=AppSpacing.xs,bottom=96.dp),verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) {
-        item(key="inventory-overview") {
-            if(overviewExpanded) CompactExpiryOverview(state,vm){showTodayMeal=true}
-            else OverviewRevealHint {
-                overviewExpanded=true
-                vm.refreshInventory()
+    PullToRefreshBox(
+        isRefreshing=state.isRefreshingInventory,
+        onRefresh={
+            overviewExpanded=true
+            vm.refreshInventory()
+        },
+        modifier=modifier.fillMaxSize().testTag("inventory-pull-refresh"),
+    ){
+        LazyColumn(state=listState,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(start=AppSpacing.lg,end=AppSpacing.lg,top=AppSpacing.xs,bottom=96.dp),verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) {
+            item(key="inventory-overview") {
+                if(overviewExpanded) CompactExpiryOverview(state,vm,{showTodayMeal=true}){overviewExpanded=false}
+                else OverviewRevealHint {
+                    overviewExpanded=true
+                    vm.refreshInventory()
+                }
             }
-        }
-        stickyHeader(key="inventory-search") {
-            Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.background) {
-                SearchFilterBar(state,vm,{showFilters=true},Modifier.padding(vertical=AppSpacing.xs))
+            stickyHeader(key="inventory-search") {
+                Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.background) {
+                    SearchFilterBar(state,vm,{showFilters=true},Modifier.padding(vertical=AppSpacing.xs))
+                }
             }
-        }
-        if(state.hasFilters)item(key="active-filters"){ActiveFilterChips(state,vm)}
-        if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, vm::openNew) { vm.clearFilters(false) } }
-        else {
-            foodSection("已过期", state.expiredFoods, appColors.expiryExpired, state, vm, onDelete, onZeroQuantity)
-            foodSection("7 天内", state.weekFoods, appColors.expiryWeek, state, vm, onDelete, onZeroQuantity)
-            foodSection("30 天内", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity)
-            foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity)
+            if(state.hasFilters)item(key="active-filters"){ActiveFilterChips(state,vm)}
+            if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, vm::openNew) { vm.clearFilters(false) } }
+            else {
+                foodSection("已过期", state.expiredFoods, appColors.expiryExpired, state, vm, onDelete, onZeroQuantity)
+                foodSection("7 天内", state.weekFoods, appColors.expiryWeek, state, vm, onDelete, onZeroQuantity)
+                foodSection("30 天内", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity)
+                foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity)
+            }
         }
     }
     if(showFilters)FilterSheet(state,vm){showFilters=false}
@@ -78,34 +85,17 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
 }
 
 @Composable private fun OverviewRevealHint(onReveal:()->Unit) {
-    val density=LocalDensity.current
-    val currentReveal by rememberUpdatedState(onReveal)
     Row(
-        Modifier.fillMaxWidth().heightIn(min=36.dp).testTag("overview-hint").clickable(onClick=onReveal).pointerInput(Unit){
-            val threshold=with(density){24.dp.toPx()}
-            var distance=0f
-            var triggered=false
-            detectVerticalDragGestures(
-                onDragStart={distance=0f;triggered=false},
-                onVerticalDrag={change,amount->
-                    distance+=amount
-                    if(!triggered&&distance<=-threshold){
-                        triggered=true
-                        change.consume()
-                        currentReveal()
-                    }
-                },
-            )
-        }.padding(horizontal=AppSpacing.xs),
+        Modifier.fillMaxWidth().heightIn(min=36.dp).testTag("overview-hint").clickable(onClick=onReveal).padding(horizontal=AppSpacing.xs),
         verticalAlignment=Alignment.CenterVertically,
         horizontalArrangement=Arrangement.Center,
     ){
-        Icon(Icons.Default.KeyboardArrowUp,null,Modifier.size(AppSizes.iconSmall),tint=AppTheme.colors.textSecondary)
-        Text("上滑刷新并展开库存概览",style=MaterialTheme.typography.bodySmall,color=AppTheme.colors.textSecondary)
+        Icon(Icons.Default.KeyboardArrowDown,null,Modifier.size(AppSizes.iconSmall),tint=AppTheme.colors.textSecondary)
+        Text("下拉刷新并展开库存概览",style=MaterialTheme.typography.bodySmall,color=AppTheme.colors.textSecondary)
     }
 }
 
-@Composable private fun CompactExpiryOverview(state: UiState, vm: MainViewModel, onTodayMeal:()->Unit) {
+@Composable private fun CompactExpiryOverview(state: UiState, vm: MainViewModel, onTodayMeal:()->Unit, onCollapse:()->Unit) {
     val active=state.foods.filter{it.status==FoodStatus.ACTIVE};val today=LocalDate.now()
     val week=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..7};val month=active.count{FoodDates.daysBetween(today,it.expiryDate) in 8..30}
     Card(shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
@@ -122,6 +112,9 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
                     Icon(Icons.Default.Casino,"今天吃什么",Modifier.size(AppSizes.icon),tint=if(active.isNotEmpty())MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface.copy(alpha=.38f))
                     Text("今天吃",style=MaterialTheme.typography.labelSmall,maxLines=1,overflow=TextOverflow.Clip)
                 }
+            }
+            IconButton(onCollapse,Modifier.size(40.dp).testTag("collapse-overview")){
+                Icon(Icons.Default.ExpandLess,"收起库存概览",Modifier.size(AppSizes.icon))
             }
         }
     }
