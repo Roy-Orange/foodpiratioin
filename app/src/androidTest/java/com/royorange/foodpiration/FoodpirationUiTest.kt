@@ -1,6 +1,7 @@
 package com.royorange.foodpiration
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsNotDisplayed
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -114,6 +115,20 @@ class FoodpirationUiTest {
         assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
         composeRule.onNodeWithTag("food-swipe-consume-$id").performClick()
         composeRule.waitUntil(5_000){runBlocking{app().repository.get(id)?.status==FoodStatus.CONSUMED}}
+    }
+
+    @Test fun revealedFoodActionsCloseAfterAnotherOperation() {
+        resetData()
+        val id=seedFood("自动收起测试")
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("food-card-$id").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("food-card-$id").performTouchInput{swipeLeft()}
+        composeRule.onNodeWithTag("food-swipe-edit-$id").assertIsDisplayed()
+        composeRule.onNodeWithContentDescription("筛选").performClick()
+        composeRule.onNodeWithText("查看结果").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("food-swipe-edit-$id").assertIsNotDisplayed()
+        composeRule.onNodeWithTag("food-swipe-consume-$id").assertIsNotDisplayed()
+        assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
     }
 
     @Test fun inventoryAndHistoryCanSwitchByHorizontalSwipe() {

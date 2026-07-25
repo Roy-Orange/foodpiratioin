@@ -46,9 +46,23 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
     var showTodayMeal by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var overviewExpanded by rememberSaveable { mutableStateOf(false) }
+    var revealedFoodId by remember { mutableStateOf<Long?>(null) }
+    var foodSwipeResetKey by remember { mutableIntStateOf(0) }
+    fun resetFoodSwipes(){
+        revealedFoodId=null
+        foodSwipeResetKey++
+    }
     val listState=rememberLazyListState()
     val pullToRefreshState=rememberPullToRefreshState()
     val hapticFeedback=LocalHapticFeedback.current
+    LaunchedEffect(listState) {
+        snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
+            if(scrolling)resetFoodSwipes()
+        }
+    }
+    LaunchedEffect(state.filter,state.foods,state.selectionMode,showFilters,showTodayMeal) {
+        resetFoodSwipes()
+    }
     Box(
         modifier=modifier.fillMaxSize().pullToRefresh(
             isRefreshing=state.isRefreshingInventory,
@@ -63,8 +77,15 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
     ){
         LazyColumn(state=listState,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(start=AppSpacing.lg,end=AppSpacing.lg,top=AppSpacing.xs,bottom=96.dp),verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) {
             item(key="inventory-overview") {
-                if(overviewExpanded) CompactExpiryOverview(state,vm,{showTodayMeal=true}){overviewExpanded=false}
+                if(overviewExpanded) CompactExpiryOverview(state,vm,{
+                    resetFoodSwipes()
+                    showTodayMeal=true
+                }){
+                    resetFoodSwipes()
+                    overviewExpanded=false
+                }
                 else OverviewRevealHint {
+                    resetFoodSwipes()
                     hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                     overviewExpanded=true
                     vm.refreshInventory()
@@ -72,15 +93,18 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
             }
             stickyHeader(key="inventory-search") {
                 Surface(Modifier.fillMaxWidth(),color=MaterialTheme.colorScheme.background) {
-                    SearchFilterBar(state,vm,{showFilters=true},Modifier.padding(vertical=AppSpacing.xs))
+                    SearchFilterBar(state,vm,{
+                        resetFoodSwipes()
+                        showFilters=true
+                    },Modifier.padding(vertical=AppSpacing.xs))
                 }
             }
             if(state.hasFilters)item(key="active-filters"){ActiveFilterChips(state,vm)}
             if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, vm::openNew) { vm.clearFilters(false) } }
             else {
-                foodSection("7 天内", state.weekFoods, appColors.expiryWeek, state, vm, onDelete, onZeroQuantity)
-                foodSection("30 天内", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity)
-                foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity)
+                foodSection("7 天内", state.weekFoods, appColors.expiryWeek, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
+                foodSection("30 天内", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
+                foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
             }
         }
         PullToRefreshDefaults.Indicator(
@@ -93,10 +117,10 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
     if(showTodayMeal)TodayMealWheel(state,vm){showTodayMeal=false}
 }
 
-private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: String, foods: List<FoodItem>, color: Color, state: UiState, vm: MainViewModel, onDelete: (FoodItem) -> Unit, onZeroQuantity: (FoodItem) -> Unit) {
+private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: String, foods: List<FoodItem>, color: Color, state: UiState, vm: MainViewModel, onDelete: (FoodItem) -> Unit, onZeroQuantity: (FoodItem) -> Unit, revealedFoodId:Long?, resetKey:Int, onReveal:(Long)->Unit, onClose:(Long)->Unit) {
     if (foods.isEmpty()) return
     item(key="heading-$title") { Text("$title  ${foods.size}", style=MaterialTheme.typography.titleSmall, color=color, modifier=Modifier.padding(top=AppSpacing.sm)) }
-    items(foods,key={it.uuid}) { item -> FoodSwipeCard(item, vm, onDelete, onZeroQuantity, state.selectionMode, item.id in state.selectedFoodIds, { vm.toggleSelection(item.id) }) }
+    items(foods,key={it.uuid}) { item -> FoodSwipeCard(item, vm, onDelete, onZeroQuantity, state.selectionMode, item.id in state.selectedFoodIds, { vm.toggleSelection(item.id) }, item.id==revealedFoodId, resetKey, {onReveal(item.id)}, {onClose(item.id)}) }
 }
 
 @Composable private fun OverviewRevealHint(onReveal:()->Unit) {

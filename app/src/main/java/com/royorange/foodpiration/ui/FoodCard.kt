@@ -35,32 +35,51 @@ import java.math.BigDecimal
 import java.time.LocalDate
 
 @Composable
-fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuantity:(FoodItem)->Unit,selectionMode:Boolean,selected:Boolean,onToggleSelection:()->Unit){
+fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuantity:(FoodItem)->Unit,selectionMode:Boolean,selected:Boolean,onToggleSelection:()->Unit,revealed:Boolean=false,resetKey:Int=0,onReveal:()->Unit={},onClose:()->Unit={}){
     if(selectionMode){FoodCard(item,vm,onDelete,onZeroQuantity,true,selected,onToggleSelection);return}
     val dismissState=rememberSwipeToDismissBoxState(positionalThreshold={distance->distance*FoodSwipeCommitFraction})
     val scope=rememberCoroutineScope()
-    fun closeThen(action:()->Unit){scope.launch{dismissState.reset();action()}}
+    LaunchedEffect(dismissState) {
+        snapshotFlow { dismissState.targetValue }.collect { targetValue ->
+            when(targetValue){
+            SwipeToDismissBoxValue.EndToStart->onReveal()
+            SwipeToDismissBoxValue.Settled->onClose()
+            else->Unit
+            }
+        }
+    }
+    LaunchedEffect(revealed) {
+        if(!revealed&&dismissState.currentValue!=SwipeToDismissBoxValue.Settled)dismissState.reset()
+    }
+    LaunchedEffect(resetKey) {
+        if(resetKey>0)dismissState.reset()
+    }
+    fun closeThen(action:()->Unit){
+        onClose()
+        action()
+        scope.launch{dismissState.reset()}
+    }
     SwipeToDismissBox(
         state=dismissState,
         enableDismissFromStartToEnd=false,
         enableDismissFromEndToStart=true,
         backgroundContent={
-            Row(
-                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(AppRadii.large)).padding(horizontal=AppSpacing.sm),
-                horizontalArrangement=Arrangement.End,
-                verticalAlignment=Alignment.CenterVertically,
-            ){
-                FilledTonalButton(
-                    onClick={closeThen{vm.edit(item)}},
-                    modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-edit-${item.id}"),
-                    shape=RoundedCornerShape(AppRadii.medium),
-                ){Icon(Icons.Default.Edit,null);Text(" 编辑")}
-                Spacer(Modifier.width(AppSpacing.sm))
-                Button(
-                    onClick={closeThen{vm.consume(item)}},
-                    modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-consume-${item.id}"),
-                    shape=RoundedCornerShape(AppRadii.medium),
-                ){Icon(Icons.Default.Done,null);Text(" 已吃完")}
+            if(dismissState.currentValue!=SwipeToDismissBoxValue.Settled||dismissState.targetValue!=SwipeToDismissBoxValue.Settled){
+                Row(
+                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(AppRadii.large)).padding(horizontal=AppSpacing.sm),
+                    horizontalArrangement=Arrangement.End,
+                    verticalAlignment=Alignment.CenterVertically,
+                ){
+                    TextButton(
+                        onClick={closeThen{vm.edit(item)}},
+                        modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-edit-${item.id}"),
+                    ){Icon(Icons.Default.Edit,null);Text(" 编辑")}
+                    VerticalDivider(Modifier.height(24.dp),color=MaterialTheme.colorScheme.outlineVariant)
+                    TextButton(
+                        onClick={closeThen{vm.consume(item)}},
+                        modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-consume-${item.id}"),
+                    ){Icon(Icons.Default.Done,null);Text(" 已吃完")}
+                }
             }
         },
     ){FoodCard(item,vm,onDelete,onZeroQuantity,false,false,onToggleSelection)}
