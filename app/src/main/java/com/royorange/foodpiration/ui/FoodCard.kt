@@ -14,6 +14,7 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
@@ -35,7 +36,7 @@ import java.time.LocalDate
 @Composable
 fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuantity:(FoodItem)->Unit,selectionMode:Boolean,selected:Boolean,onToggleSelection:()->Unit){
     if(selectionMode){FoodCard(item,vm,onDelete,onZeroQuantity,true,selected,onToggleSelection);return}
-    val dismissState=rememberSwipeToDismissBoxState()
+    val dismissState=rememberSwipeToDismissBoxState(positionalThreshold={distance->distance*FoodSwipeCommitFraction})
     LaunchedEffect(dismissState.currentValue){when(dismissState.currentValue){SwipeToDismissBoxValue.StartToEnd->vm.consume(item);SwipeToDismissBoxValue.EndToStart->vm.edit(item);SwipeToDismissBoxValue.Settled->Unit};if(dismissState.currentValue!=SwipeToDismissBoxValue.Settled)dismissState.snapTo(SwipeToDismissBoxValue.Settled)}
     SwipeToDismissBox(state=dismissState,backgroundContent={val consume=dismissState.dismissDirection==SwipeToDismissBoxValue.StartToEnd;Row(Modifier.fillMaxSize().background(if(consume)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(AppRadii.large)).padding(horizontal=AppSpacing.xl),horizontalArrangement=if(consume)Arrangement.Start else Arrangement.End,verticalAlignment=Alignment.CenterVertically){Icon(if(consume)Icons.Default.Done else Icons.Default.Edit,null);Text(if(consume)"  已吃完" else "  编辑")}}){FoodCard(item,vm,onDelete,onZeroQuantity,false,false,onToggleSelection)}
 }
@@ -46,7 +47,7 @@ fun FoodCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuan
     val urgency=FoodDates.urgency(item.expiryDate)
     val colors=AppTheme.colors
     val accent=when{item.status==FoodStatus.DISCARDED->colors.expiryExpired;item.status==FoodStatus.CONSUMED->colors.expiryInactive;urgency==Urgency.EXPIRED->colors.expiryExpired;FoodDates.daysBetween(LocalDate.now(),item.expiryDate)==0->colors.expiryToday;urgency==Urgency.WEEK->colors.expiryWeek;urgency==Urgency.MONTH->colors.expiryMonth;else->colors.expiryLater}
-    Card(modifier=Modifier.semantics{this.selected=selected}.combinedClickable(onClickLabel=if(selectionMode)"切换选择 ${item.name}" else "查看 ${item.name}",onLongClickLabel="选择 ${item.name}",onClick={if(selectionMode)onToggleSelection()else vm.openDetails(item)},onLongClick=onToggleSelection),shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=if(selected)MaterialTheme.colorScheme.primaryContainer.copy(alpha=.45f)else colors.surfacePrimary),border=BorderStroke(if(selected)2.dp else 1.dp,if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha=.22f))){
+    Card(modifier=Modifier.testTag("food-card-${item.id}").semantics{this.selected=selected}.combinedClickable(onClickLabel=if(selectionMode)"切换选择 ${item.name}" else "查看 ${item.name}",onLongClickLabel="选择 ${item.name}",onClick={if(selectionMode)onToggleSelection()else vm.openDetails(item)},onLongClick=onToggleSelection),shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=if(selected)MaterialTheme.colorScheme.primaryContainer.copy(alpha=.45f)else colors.surfacePrimary),border=BorderStroke(if(selected)2.dp else 1.dp,if(selected)MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.outline.copy(alpha=.22f))){
         Row(Modifier.fillMaxWidth().heightIn(min=AppSizes.cardMinHeight),verticalAlignment=Alignment.CenterVertically){Box(Modifier.width(4.dp).heightIn(min=AppSizes.cardMinHeight).background(accent));Spacer(Modifier.width(AppSpacing.md));if(selected)Icon(Icons.Default.CheckCircle,"已选择 ${item.name}",tint=MaterialTheme.colorScheme.primary,modifier=Modifier.size(40.dp))else if(item.photoPath==null)FoodCategoryAvatar(item.name,item.tag)else PhotoThumb(item.photoPath);Spacer(Modifier.width(AppSpacing.md))
             Column(Modifier.weight(1f).padding(vertical=AppSpacing.md),verticalArrangement=Arrangement.spacedBy(AppSpacing.xs)){Text(item.name,style=MaterialTheme.typography.titleMedium,maxLines=2,overflow=TextOverflow.Ellipsis);Text(statusLabel(item),style=MaterialTheme.typography.bodyMedium,color=accent,fontWeight=FontWeight.SemiBold);val meta=listOfNotNull(item.location?.let{"📍 $it"},item.tag,item.customLabel?.let{"🏷️ $it"}).joinToString("  ·  ");if(meta.isNotBlank())Text(meta,style=MaterialTheme.typography.bodySmall,color=colors.textSecondary,maxLines=1,overflow=TextOverflow.Ellipsis)
                 if(!selectionMode&&item.status==FoodStatus.ACTIVE&&item.quantityDecimal()!=null)QuantityStepper(item,{raw->vm.changeQuantity(item,raw)},{quantityDialog=true},{onZeroQuantity(item)})
@@ -62,3 +63,4 @@ fun FoodCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuan
 
 private fun FoodItem.quantityDecimal()=FoodQuantities.parse(quantity)
 private fun statusLabel(item:FoodItem):String{if(item.status==FoodStatus.CONSUMED)return "已吃完";if(item.status==FoodStatus.DISCARDED)return "已丢弃";val days=FoodDates.daysBetween(LocalDate.now(),item.expiryDate);return when{days<0->"已过期 ${-days} 天";days==0->"今天到期";days==1->"明天到期";else->"$days 天后到期"}}
+private const val FoodSwipeCommitFraction=.6f

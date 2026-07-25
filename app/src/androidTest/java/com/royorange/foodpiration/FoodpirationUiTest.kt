@@ -32,6 +32,7 @@ import androidx.test.espresso.matcher.RootMatchers.isDialog
 import androidx.test.rule.GrantPermissionRule
 import org.junit.Rule
 import org.junit.Test
+import org.junit.Assert.assertEquals
 import org.junit.rules.RuleChain
 import java.time.LocalDate
 
@@ -88,6 +89,19 @@ class FoodpirationUiTest {
         composeRule.onNodeWithText("详情测试").performClick()
         composeRule.onNodeWithText("食品详情").assertIsDisplayed()
         composeRule.onNodeWithText("再次购买").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun shortHorizontalDragDoesNotTriggerFoodAction() {
+        resetData()
+        val id=seedFood("防误触测试")
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("food-card-$id").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("food-card-$id").performTouchInput {
+            down(Offset(width*.2f,center.y))
+            moveTo(Offset(width*.5f,center.y),200)
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
     }
 
     @Test fun inventoryAndHistoryCanSwitchByHorizontalSwipe() {
