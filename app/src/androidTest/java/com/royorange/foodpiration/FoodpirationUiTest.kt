@@ -131,6 +131,19 @@ class FoodpirationUiTest {
         assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
     }
 
+    @Test fun revealedFoodActionsCanSwipeRightToClose() {
+        resetData()
+        val id=seedFood("右滑收起测试")
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("food-card-$id").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("food-card-$id").performTouchInput{swipeLeft()}
+        composeRule.onNodeWithTag("food-swipe-edit-$id").assertIsDisplayed()
+        composeRule.onNodeWithTag("food-card-$id").performTouchInput{swipeRight()}
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("food-swipe-edit-$id").assertIsNotDisplayed()
+        composeRule.onNodeWithTag("food-swipe-consume-$id").assertIsNotDisplayed()
+        assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
+    }
+
     @Test fun inventoryAndHistoryCanSwitchByHorizontalSwipe() {
         resetData()
         waitForCompose()

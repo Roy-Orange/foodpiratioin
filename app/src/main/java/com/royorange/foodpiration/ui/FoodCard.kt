@@ -2,9 +2,11 @@
 
 package com.royorange.foodpiration.ui
 
+import androidx.compose.animation.core.animate
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -14,11 +16,15 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.selected
 import com.royorange.foodpiration.data.FoodItem
@@ -30,59 +36,82 @@ import com.royorange.foodpiration.ui.theme.AppRadii
 import com.royorange.foodpiration.ui.theme.AppSizes
 import com.royorange.foodpiration.ui.theme.AppSpacing
 import com.royorange.foodpiration.ui.theme.AppTheme
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
+import kotlin.math.roundToInt
 
 @Composable
 fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuantity:(FoodItem)->Unit,selectionMode:Boolean,selected:Boolean,onToggleSelection:()->Unit,revealed:Boolean=false,resetKey:Int=0,onReveal:()->Unit={},onClose:()->Unit={}){
     if(selectionMode){FoodCard(item,vm,onDelete,onZeroQuantity,true,selected,onToggleSelection);return}
-    val dismissState=rememberSwipeToDismissBoxState(positionalThreshold={distance->distance*FoodSwipeCommitFraction})
     val scope=rememberCoroutineScope()
-    LaunchedEffect(dismissState) {
-        snapshotFlow { dismissState.targetValue }.collect { targetValue ->
-            when(targetValue){
-            SwipeToDismissBoxValue.EndToStart->onReveal()
-            SwipeToDismissBoxValue.Settled->onClose()
-            else->Unit
-            }
+    val revealDistancePx=with(LocalDensity.current){FoodSwipeRevealDistance.toPx()}
+    var cardWidth by remember{mutableFloatStateOf(0f)}
+    var dragOffset by remember{mutableFloatStateOf(0f)}
+    var settleJob by remember{mutableStateOf<Job?>(null)}
+    fun revealDistance()=minOf(cardWidth,revealDistancePx)
+    fun settle(revealActions:Boolean){
+        settleJob?.cancel()
+        val target=if(revealActions)-revealDistance() else 0f
+        settleJob=scope.launch{
+            animate(dragOffset,target){value,_->dragOffset=value}
+            if(revealActions)onReveal()else onClose()
         }
     }
     LaunchedEffect(revealed) {
-        if(!revealed&&dismissState.currentValue!=SwipeToDismissBoxValue.Settled)dismissState.reset()
+        if(!revealed&&dragOffset!=0f){
+            settleJob?.cancel()
+            dragOffset=0f
+        }
     }
     LaunchedEffect(resetKey) {
-        if(resetKey>0)dismissState.reset()
+        if(resetKey>0){
+            settleJob?.cancel()
+            dragOffset=0f
+        }
     }
     fun closeThen(action:()->Unit){
         onClose()
         action()
-        scope.launch{dismissState.reset()}
+        settle(false)
     }
-    SwipeToDismissBox(
-        state=dismissState,
-        enableDismissFromStartToEnd=false,
-        enableDismissFromEndToStart=true,
-        backgroundContent={
-            if(dismissState.currentValue!=SwipeToDismissBoxValue.Settled||dismissState.targetValue!=SwipeToDismissBoxValue.Settled){
-                Row(
-                    Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(AppRadii.large)).padding(horizontal=AppSpacing.sm),
-                    horizontalArrangement=Arrangement.End,
-                    verticalAlignment=Alignment.CenterVertically,
-                ){
-                    TextButton(
-                        onClick={closeThen{vm.edit(item)}},
-                        modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-edit-${item.id}"),
-                    ){Icon(Icons.Default.Edit,null);Text(" 编辑")}
-                    VerticalDivider(Modifier.height(24.dp),color=MaterialTheme.colorScheme.outlineVariant)
-                    TextButton(
-                        onClick={closeThen{vm.consume(item)}},
-                        modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-consume-${item.id}"),
-                    ){Icon(Icons.Default.Done,null);Text(" 已吃完")}
-                }
+    Box(
+        Modifier.fillMaxWidth().onSizeChanged{cardWidth=it.width.toFloat()},
+    ){
+        if(dragOffset<0f){
+            Row(
+                Modifier.matchParentSize().background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(AppRadii.large)).padding(horizontal=AppSpacing.sm),
+                horizontalArrangement=Arrangement.End,
+                verticalAlignment=Alignment.CenterVertically,
+            ){
+                TextButton(
+                    onClick={closeThen{vm.edit(item)}},
+                    modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-edit-${item.id}"),
+                ){Icon(Icons.Default.Edit,null);Text(" 编辑")}
+                VerticalDivider(Modifier.height(24.dp),color=MaterialTheme.colorScheme.outlineVariant)
+                TextButton(
+                    onClick={closeThen{vm.consume(item)}},
+                    modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-consume-${item.id}"),
+                ){Icon(Icons.Default.Done,null);Text(" 已吃完")}
             }
-        },
-    ){FoodCard(item,vm,onDelete,onZeroQuantity,false,false,onToggleSelection)}
+        }
+        Box(
+            Modifier.offset{IntOffset(dragOffset.roundToInt(),0)}.pointerInput(cardWidth,revealDistancePx){
+                detectHorizontalDragGestures(
+                    onDragStart={settleJob?.cancel()},
+                    onDragCancel={settle(dragOffset<=-revealDistance()*FoodSwipeCommitFraction)},
+                    onDragEnd={settle(dragOffset<=-revealDistance()*FoodSwipeCommitFraction)},
+                ){change,amount->
+                    val next=(dragOffset+amount).coerceIn(-revealDistance(),0f)
+                    if(next!=dragOffset){
+                        change.consume()
+                        dragOffset=next
+                    }
+                }
+            },
+        ){FoodCard(item,vm,onDelete,onZeroQuantity,false,false,onToggleSelection)}
+    }
 }
 
 @Composable
@@ -107,4 +136,5 @@ fun FoodCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuan
 
 private fun FoodItem.quantityDecimal()=FoodQuantities.parse(quantity)
 private fun statusLabel(item:FoodItem):String{if(item.status==FoodStatus.CONSUMED)return "已吃完";if(item.status==FoodStatus.DISCARDED)return "已丢弃";val days=FoodDates.daysBetween(LocalDate.now(),item.expiryDate);return when{days<0->"已过期 ${-days} 天";days==0->"今天到期";days==1->"明天到期";else->"$days 天后到期"}}
+private val FoodSwipeRevealDistance=200.dp
 private const val FoodSwipeCommitFraction=.6f
