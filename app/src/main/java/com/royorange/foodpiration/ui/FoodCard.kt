@@ -30,6 +30,7 @@ import com.royorange.foodpiration.ui.theme.AppRadii
 import com.royorange.foodpiration.ui.theme.AppSizes
 import com.royorange.foodpiration.ui.theme.AppSpacing
 import com.royorange.foodpiration.ui.theme.AppTheme
+import kotlinx.coroutines.launch
 import java.math.BigDecimal
 import java.time.LocalDate
 
@@ -37,8 +38,32 @@ import java.time.LocalDate
 fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZeroQuantity:(FoodItem)->Unit,selectionMode:Boolean,selected:Boolean,onToggleSelection:()->Unit){
     if(selectionMode){FoodCard(item,vm,onDelete,onZeroQuantity,true,selected,onToggleSelection);return}
     val dismissState=rememberSwipeToDismissBoxState(positionalThreshold={distance->distance*FoodSwipeCommitFraction})
-    LaunchedEffect(dismissState.currentValue){when(dismissState.currentValue){SwipeToDismissBoxValue.StartToEnd->vm.consume(item);SwipeToDismissBoxValue.EndToStart->vm.edit(item);SwipeToDismissBoxValue.Settled->Unit};if(dismissState.currentValue!=SwipeToDismissBoxValue.Settled)dismissState.snapTo(SwipeToDismissBoxValue.Settled)}
-    SwipeToDismissBox(state=dismissState,backgroundContent={val consume=dismissState.dismissDirection==SwipeToDismissBoxValue.StartToEnd;Row(Modifier.fillMaxSize().background(if(consume)MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(AppRadii.large)).padding(horizontal=AppSpacing.xl),horizontalArrangement=if(consume)Arrangement.Start else Arrangement.End,verticalAlignment=Alignment.CenterVertically){Icon(if(consume)Icons.Default.Done else Icons.Default.Edit,null);Text(if(consume)"  已吃完" else "  编辑")}}){FoodCard(item,vm,onDelete,onZeroQuantity,false,false,onToggleSelection)}
+    val scope=rememberCoroutineScope()
+    fun closeThen(action:()->Unit){scope.launch{dismissState.reset();action()}}
+    SwipeToDismissBox(
+        state=dismissState,
+        enableDismissFromStartToEnd=false,
+        enableDismissFromEndToStart=true,
+        backgroundContent={
+            Row(
+                Modifier.fillMaxSize().background(MaterialTheme.colorScheme.secondaryContainer,RoundedCornerShape(AppRadii.large)).padding(horizontal=AppSpacing.sm),
+                horizontalArrangement=Arrangement.End,
+                verticalAlignment=Alignment.CenterVertically,
+            ){
+                FilledTonalButton(
+                    onClick={closeThen{vm.edit(item)}},
+                    modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-edit-${item.id}"),
+                    shape=RoundedCornerShape(AppRadii.medium),
+                ){Icon(Icons.Default.Edit,null);Text(" 编辑")}
+                Spacer(Modifier.width(AppSpacing.sm))
+                Button(
+                    onClick={closeThen{vm.consume(item)}},
+                    modifier=Modifier.heightIn(min=AppSizes.control).testTag("food-swipe-consume-${item.id}"),
+                    shape=RoundedCornerShape(AppRadii.medium),
+                ){Icon(Icons.Default.Done,null);Text(" 已吃完")}
+            }
+        },
+    ){FoodCard(item,vm,onDelete,onZeroQuantity,false,false,onToggleSelection)}
 }
 
 @Composable

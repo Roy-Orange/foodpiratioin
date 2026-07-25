@@ -104,6 +104,18 @@ class FoodpirationUiTest {
         assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
     }
 
+    @Test fun leftSwipeRequiresAnExplicitFoodActionTap() {
+        resetData()
+        val id=seedFood("二次确认测试")
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("food-card-$id").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("food-card-$id").performTouchInput{swipeLeft()}
+        composeRule.onNodeWithTag("food-swipe-edit-$id").assertIsDisplayed()
+        composeRule.onNodeWithTag("food-swipe-consume-$id").assertIsDisplayed()
+        assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
+        composeRule.onNodeWithTag("food-swipe-consume-$id").performClick()
+        composeRule.waitUntil(5_000){runBlocking{app().repository.get(id)?.status==FoodStatus.CONSUMED}}
+    }
+
     @Test fun inventoryAndHistoryCanSwitchByHorizontalSwipe() {
         resetData()
         waitForCompose()
