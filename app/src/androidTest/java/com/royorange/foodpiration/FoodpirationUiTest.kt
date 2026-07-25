@@ -1,6 +1,7 @@
 package com.royorange.foodpiration
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeDown
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.FoodStatus
@@ -103,6 +105,12 @@ class FoodpirationUiTest {
         resetData()
         seedFood("转盘牛奶")
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("inventory-pull-refresh").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.onNodeWithTag("inventory-pull-refresh").performTouchInput {
+            down(center)
+            moveTo(Offset(center.x,center.y+40f),100)
+            up()
+        }
+        composeRule.onAllNodesWithTag("today-meal").assertCountEquals(0)
         composeRule.onNodeWithTag("inventory-pull-refresh").performTouchInput { swipeDown() }
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithTag("today-meal").fetchSemanticsNodes().isNotEmpty() }
         composeRule.onNodeWithTag("collapse-overview").performClick()

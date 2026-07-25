@@ -15,12 +15,16 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
-import androidx.compose.material3.pulltorefresh.PullToRefreshBox
+import androidx.compose.material3.pulltorefresh.PullToRefreshDefaults
+import androidx.compose.material3.pulltorefresh.pullToRefresh
+import androidx.compose.material3.pulltorefresh.rememberPullToRefreshState
 import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -43,18 +47,25 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
     var showFilters by remember { mutableStateOf(false) }
     var overviewExpanded by rememberSaveable { mutableStateOf(false) }
     val listState=rememberLazyListState()
-    PullToRefreshBox(
-        isRefreshing=state.isRefreshingInventory,
-        onRefresh={
-            overviewExpanded=true
-            vm.refreshInventory()
-        },
-        modifier=modifier.fillMaxSize().testTag("inventory-pull-refresh"),
+    val pullToRefreshState=rememberPullToRefreshState()
+    val hapticFeedback=LocalHapticFeedback.current
+    Box(
+        modifier=modifier.fillMaxSize().pullToRefresh(
+            isRefreshing=state.isRefreshingInventory,
+            state=pullToRefreshState,
+            threshold=96.dp,
+            onRefresh={
+                hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
+                overviewExpanded=true
+                vm.refreshInventory()
+            },
+        ).testTag("inventory-pull-refresh"),
     ){
         LazyColumn(state=listState,modifier=Modifier.fillMaxSize(),contentPadding=PaddingValues(start=AppSpacing.lg,end=AppSpacing.lg,top=AppSpacing.xs,bottom=96.dp),verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) {
             item(key="inventory-overview") {
                 if(overviewExpanded) CompactExpiryOverview(state,vm,{showTodayMeal=true}){overviewExpanded=false}
                 else OverviewRevealHint {
+                    hapticFeedback.performHapticFeedback(HapticFeedbackType.Confirm)
                     overviewExpanded=true
                     vm.refreshInventory()
                 }
@@ -73,6 +84,11 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
                 foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity)
             }
         }
+        PullToRefreshDefaults.Indicator(
+            state=pullToRefreshState,
+            isRefreshing=state.isRefreshingInventory,
+            modifier=Modifier.align(Alignment.TopCenter),
+        )
     }
     if(showFilters)FilterSheet(state,vm){showFilters=false}
     if(showTodayMeal)TodayMealWheel(state,vm){showTodayMeal=false}
