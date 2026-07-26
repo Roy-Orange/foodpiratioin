@@ -24,6 +24,7 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
@@ -112,12 +113,11 @@ fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZer
                 .pointerInput(cardWidth,revealDistancePx){
                     awaitEachGesture {
                         val down=awaitFirstDown(requireUnconsumed=false,pass=PointerEventPass.Initial)
-                        var lastPosition=down.position
                         var total=Offset.Zero
                         var horizontalDragging=false
                         var verticalLocked=false
-                        var verticalScrolling=false
-                        var movementAfterHorizontalLock=Offset.Zero
+                        var horizontalEvidence=0f
+                        var verticalEvidence=0f
                         while(true){
                             val event=awaitPointerEvent(PointerEventPass.Initial)
                             val change=event.changes.firstOrNull{it.id==down.id}
@@ -125,28 +125,26 @@ fun FoodSwipeCard(item:FoodItem,vm:MainViewModel,onDelete:(FoodItem)->Unit,onZer
                                 if(horizontalDragging)settle(dragOffset<=-revealDistance()*FoodSwipeCommitFraction)
                                 break
                             }
-                            val delta=change.position-lastPosition
-                            lastPosition=change.position
+                            // positionChange keeps the drag delta stable when LazyColumn moves this card.
+                            val delta=change.positionChange()
                             total+=delta
                             if(!horizontalDragging&&!verticalLocked){
                                 val crossedHorizontal=abs(total.x)>viewConfiguration.touchSlop&&abs(total.x)>=abs(total.y)*FoodSwipeDirectionBias
                                 val crossedVertical=abs(total.y)>viewConfiguration.touchSlop&&abs(total.y)>abs(total.x)
                                 if(crossedHorizontal){
                                     horizontalDragging=true
-                                    movementAfterHorizontalLock=Offset(-delta.x,-delta.y)
+                                    horizontalEvidence=abs(delta.x)
                                     settleJob?.cancel()
                                 }else if(crossedVertical){
                                     verticalLocked=true
                                 }
                             }
                             if(horizontalDragging){
-                                movementAfterHorizontalLock+=delta
-                                if(!verticalScrolling
-                                    &&abs(movementAfterHorizontalLock.y)>viewConfiguration.touchSlop
-                                    &&abs(movementAfterHorizontalLock.y)>abs(movementAfterHorizontalLock.x)*FoodSwipeDirectionBias
-                                ){
-                                    verticalScrolling=true
-                                }
+                                horizontalEvidence=horizontalEvidence*FoodSwipeIntentDecay+abs(delta.x)
+                                verticalEvidence=verticalEvidence*FoodSwipeIntentDecay+abs(delta.y)
+                                val verticalScrolling=
+                                    verticalEvidence>viewConfiguration.touchSlop
+                                        &&verticalEvidence>horizontalEvidence*FoodSwipeVerticalDominance
                                 val vertical=Offset(0f,delta.y)
                                 val preConsumed=nestedScrollDispatcher.dispatchPreScroll(vertical,NestedScrollSource.UserInput)
                                 nestedScrollDispatcher.dispatchPostScroll(Offset.Zero,vertical-preConsumed,NestedScrollSource.UserInput)
@@ -185,3 +183,5 @@ private fun statusLabel(item:FoodItem):String{if(item.status==FoodStatus.CONSUME
 private val FoodSwipeRevealDistance=200.dp
 private const val FoodSwipeCommitFraction=.6f
 private const val FoodSwipeDirectionBias=.6f
+private const val FoodSwipeIntentDecay=.65f
+private const val FoodSwipeVerticalDominance=1.15f

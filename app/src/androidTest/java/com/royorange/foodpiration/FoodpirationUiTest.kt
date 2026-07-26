@@ -184,6 +184,22 @@ class FoodpirationUiTest {
         assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
     }
 
+    @Test fun continuousLeftThenRightDragKeepsFollowingTheFinger() {
+        resetData()
+        val id=seedFood("连续反向滑动测试")
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("food-card-$id").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("food-card-$id").performTouchInput {
+            down(center)
+            moveTo(Offset(center.x-width*.35f,center.y-8f),120)
+            moveTo(Offset(center.x-width*.05f,center.y-220f),360)
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("food-swipe-edit-$id").assertIsNotDisplayed()
+        composeRule.onNodeWithTag("food-swipe-consume-$id").assertIsNotDisplayed()
+        assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
+    }
+
     @Test fun diagonalDragCanScrollInventoryAfterSwipeActionsStartOpening() {
         resetData()
         runBlocking {
