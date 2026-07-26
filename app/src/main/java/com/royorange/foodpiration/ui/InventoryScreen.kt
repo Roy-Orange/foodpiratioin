@@ -56,8 +56,10 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
     val pullToRefreshState=rememberPullToRefreshState()
     val hapticFeedback=LocalHapticFeedback.current
     LaunchedEffect(listState) {
+        var wasScrolling=false
         snapshotFlow { listState.isScrollInProgress }.collect { scrolling ->
-            if(scrolling)resetFoodSwipes()
+            if(wasScrolling&&!scrolling)resetFoodSwipes()
+            wasScrolling=scrolling
         }
     }
     LaunchedEffect(state.filter,state.foods,state.selectionMode,showFilters,showTodayMeal) {
@@ -194,7 +196,7 @@ private fun windowLabel(window:ExpiryWindow)=when(window){ExpiryWindow.ALL->"全
 
 @Composable private fun FilterSheet(state:UiState,vm:MainViewModel,onDismiss:()->Unit) {
     ModalBottomSheet(onDismiss,shape=RoundedCornerShape(topStart=AppRadii.xLarge,topEnd=AppRadii.xLarge),containerColor=AppTheme.colors.glassStrong) {
-        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).edgeSwipeBack(onBack=onDismiss).navigationBarsPadding()) {
+        Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).navigationBarsPadding()) {
             Text("筛选与排序",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(horizontal=AppSpacing.xl,vertical=AppSpacing.sm))
             LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(horizontal=20.dp,vertical=4.dp)) {
                 item { Text("到期时间",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ExpiryWindow.entries.forEach{value->FilterChip(value==state.filter.window,{vm.setWindow(value)},{Text(windowLabel(value))})}} }

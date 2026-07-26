@@ -86,29 +86,36 @@ fun BarcodeScannerScreen(
         if (hasCameraHardware && !permissionGranted && !requested) permissionLauncher.launch(Manifest.permission.CAMERA)
     }
 
-    when {
-        !hasCameraHardware -> ScannerUnavailable(
-            title = "此设备没有可用相机",
-            detail = "你仍然可以使用现有表单手动添加食品。",
-            onBack = onBack,
-            onManual = onManual,
-        )
-        permissionGranted -> CameraScanner(onBarcode, onBack, onManual)
-        else -> {
-            val permanentlyDenied = requested && activity?.let {
-                !ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA)
-            } == true
-            ScannerPermission(
-                permanentlyDenied = permanentlyDenied,
-                onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
-                onSettings = {
-                    context.startActivity(
-                        Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
-                    )
-                },
+    Box(
+        Modifier
+            .fillMaxSize()
+            .edgeSwipeBack(onBack = onBack)
+            .testTag("barcode-scanner-page"),
+    ) {
+        when {
+            !hasCameraHardware -> ScannerUnavailable(
+                title = "此设备没有可用相机",
+                detail = "你仍然可以使用现有表单手动添加食品。",
                 onBack = onBack,
                 onManual = onManual,
             )
+            permissionGranted -> CameraScanner(onBarcode, onBack, onManual)
+            else -> {
+                val permanentlyDenied = requested && activity?.let {
+                    !ActivityCompat.shouldShowRequestPermissionRationale(it, Manifest.permission.CAMERA)
+                } == true
+                ScannerPermission(
+                    permanentlyDenied = permanentlyDenied,
+                    onRequest = { permissionLauncher.launch(Manifest.permission.CAMERA) },
+                    onSettings = {
+                        context.startActivity(
+                            Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:${context.packageName}")),
+                        )
+                    },
+                    onBack = onBack,
+                    onManual = onManual,
+                )
+            }
         }
     }
 }

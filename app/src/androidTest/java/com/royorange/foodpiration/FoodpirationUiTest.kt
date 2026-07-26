@@ -38,7 +38,10 @@ import org.junit.rules.RuleChain
 import java.time.LocalDate
 
 class FoodpirationUiTest {
-    private val permissionRule = GrantPermissionRule.grant(android.Manifest.permission.POST_NOTIFICATIONS)
+    private val permissionRule = GrantPermissionRule.grant(
+        android.Manifest.permission.POST_NOTIFICATIONS,
+        android.Manifest.permission.CAMERA,
+    )
     private val composeRule = createAndroidComposeRule<MainActivity>()
     @get:Rule val rules: RuleChain = RuleChain.outerRule(permissionRule).around(composeRule)
 
@@ -50,6 +53,20 @@ class FoodpirationUiTest {
         composeRule.onNodeWithText("还没有食品").assertIsDisplayed()
     }
 
+    @Test fun settingsCanCloseWithRightSwipeFromLeftEdge() {
+        resetData()
+        waitForCompose()
+        composeRule.onNodeWithContentDescription("设置").performClick()
+        composeRule.onNodeWithText("设置").assertIsDisplayed()
+        composeRule.onNodeWithTag("app-scaffold").performTouchInput {
+            down(Offset(1f,center.y))
+            moveTo(Offset(width*.45f,center.y),300)
+            up()
+        }
+        composeRule.onAllNodesWithText("设置").assertCountEquals(0)
+        composeRule.onAllNodesWithText("库存")[0].assertIsDisplayed()
+    }
+
     @Test fun addFoodOffersScanAndManualMethods() {
         resetData()
         waitForCompose()
@@ -57,6 +74,20 @@ class FoodpirationUiTest {
         composeRule.onNodeWithTag("scan-add").assertIsDisplayed()
         composeRule.onNodeWithTag("manual-add").assertIsDisplayed()
         composeRule.onNodeWithText("扫码只填写商品名称，到期日仍需手动选择。").assertIsDisplayed()
+    }
+
+    @Test fun barcodeScannerCanCloseWithRightSwipeFromLeftEdge() {
+        resetData()
+        waitForCompose()
+        composeRule.onNodeWithTag("add-food").performClick()
+        composeRule.onNodeWithTag("scan-add").performClick()
+        composeRule.onNodeWithTag("barcode-scanner-page").assertIsDisplayed().performTouchInput {
+            down(Offset(1f, center.y))
+            moveTo(Offset(width * .45f, center.y), 300)
+            up()
+        }
+        composeRule.onAllNodesWithTag("barcode-scanner-page").assertCountEquals(0)
+        composeRule.onAllNodesWithText("库存")[0].assertIsDisplayed()
     }
 
     @Test fun productionDateOpensCalendar() {
@@ -151,6 +182,23 @@ class FoodpirationUiTest {
         composeRule.onNodeWithTag("food-swipe-edit-$id").assertIsNotDisplayed()
         composeRule.onNodeWithTag("food-swipe-consume-$id").assertIsNotDisplayed()
         assertEquals(FoodStatus.ACTIVE,runBlocking{app().repository.get(id)?.status})
+    }
+
+    @Test fun diagonalDragCanScrollInventoryAfterSwipeActionsStartOpening() {
+        resetData()
+        runBlocking {
+            repeat(12) { index ->
+                app().repository.save(FoodItem(name="斜向滚动 $index",expiryDate=LocalDate.now().plusDays(index.toLong()+1)))
+            }
+        }
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithText("斜向滚动 0").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithText("斜向滚动 0").performTouchInput {
+            down(center)
+            moveTo(Offset(center.x-width*.35f,center.y-8f),120)
+            moveTo(Offset(center.x-width*.4f,center.y-560f),500)
+            up()
+        }
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithText("斜向滚动 8").fetchSemanticsNodes().isNotEmpty()}
     }
 
     @Test fun inventoryAndHistoryCanSwitchByHorizontalSwipe() {
