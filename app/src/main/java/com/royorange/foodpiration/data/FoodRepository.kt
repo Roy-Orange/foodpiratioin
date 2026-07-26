@@ -7,6 +7,7 @@ class FoodRepository(private val database: AppDatabase) {
     private val foodDao = database.foodDao()
     private val deliveryDao = database.reminderDeliveryDao()
     private val eventDao = database.foodEventDao()
+    private val barcodeDao = database.barcodeCatalogDao()
     val foods: Flow<List<FoodItem>> = foodDao.observeAll()
 
     suspend fun save(item: FoodItem): Long = database.withTransaction {
@@ -25,6 +26,9 @@ class FoodRepository(private val database: AppDatabase) {
     suspend fun get(id: Long) = foodDao.getById(id)
     suspend fun getAll() = foodDao.getAll()
     suspend fun getActive() = foodDao.getActive()
+    suspend fun getBarcodeEntry(barcode: String) = barcodeDao.get(barcode)
+    suspend fun getBarcodeEntries() = barcodeDao.getAll()
+    suspend fun saveBarcodeEntry(entry: BarcodeCatalogEntry) = barcodeDao.upsert(entry)
     suspend fun delete(item: FoodItem) = foodDao.delete(item)
     fun events(foodId: Long): Flow<List<FoodEvent>> = eventDao.observeForFood(foodId)
 
@@ -103,6 +107,25 @@ class FoodRepository(private val database: AppDatabase) {
 
     suspend fun replaceAll(items: List<FoodItem>) = database.withTransaction {
         deliveryDao.clearAll(); eventDao.clearAll(); foodDao.deleteAll(); foodDao.insertAll(items.map { it.copy(id = 0) })
+    }
+
+    suspend fun replaceBarcodeEntries(entries: List<BarcodeCatalogEntry>) = database.withTransaction {
+        barcodeDao.deleteAll()
+        barcodeDao.upsertAll(entries)
+    }
+
+    suspend fun mergeBarcodeEntries(entries: List<BarcodeCatalogEntry>) = database.withTransaction {
+        entries.forEach { incoming ->
+            val existing = barcodeDao.get(incoming.barcode)
+            val winner = when {
+                existing == null -> incoming
+                existing.source == BarcodeNameSource.LOCAL && incoming.source != BarcodeNameSource.LOCAL -> existing
+                incoming.source == BarcodeNameSource.LOCAL && existing.source != BarcodeNameSource.LOCAL -> incoming
+                incoming.updatedAt > existing.updatedAt -> incoming
+                else -> existing
+            }
+            if (winner != existing) barcodeDao.upsert(winner)
+        }
     }
 
     suspend fun merge(items: List<FoodItem>) = database.withTransaction {

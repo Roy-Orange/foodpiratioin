@@ -57,4 +57,14 @@ class FoodRepositoryTest {
         assertEquals(FoodStatus.ACTIVE, repository.get(id)?.status)
         assertEquals("2", repository.get(id)?.quantity)
     }
+
+    @Test fun localBarcodeNameWinsOverRemoteCatalogEntry() = runBlocking {
+        val barcode = "4006381333931"
+        repository.saveBarcodeEntry(BarcodeCatalogEntry(barcode, "本机名称", BarcodeNameSource.LOCAL, 10))
+        repository.mergeBarcodeEntries(listOf(BarcodeCatalogEntry(barcode, "远程名称", BarcodeNameSource.OPEN_FOOD_FACTS, 20)))
+        assertEquals("本机名称", repository.getBarcodeEntry(barcode)?.preferredName)
+
+        repository.mergeBarcodeEntries(listOf(BarcodeCatalogEntry(barcode, "更新后的本机名称", BarcodeNameSource.LOCAL, 30)))
+        assertEquals("更新后的本机名称", repository.getBarcodeEntry(barcode)?.preferredName)
+    }
 }

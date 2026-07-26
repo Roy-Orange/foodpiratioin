@@ -41,7 +41,7 @@ import com.royorange.foodpiration.ui.theme.AppTheme
 import java.time.LocalDate
 
 @Composable
-fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDelete: (FoodItem) -> Unit, onZeroQuantity: (FoodItem) -> Unit) {
+fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDelete: (FoodItem) -> Unit, onZeroQuantity: (FoodItem) -> Unit, onAdd: () -> Unit) {
     val appColors = AppTheme.colors
     var showTodayMeal by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
@@ -100,7 +100,7 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
                 }
             }
             if(state.hasFilters)item(key="active-filters"){ActiveFilterChips(state,vm)}
-            if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, vm::openNew) { vm.clearFilters(false) } }
+            if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, onAdd) { vm.clearFilters(false) } }
             else {
                 foodSection("7 天内", state.weekFoods, appColors.expiryWeek, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
                 foodSection("30 天内", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}

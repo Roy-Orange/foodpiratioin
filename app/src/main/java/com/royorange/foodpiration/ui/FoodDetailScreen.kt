@@ -39,6 +39,7 @@ fun FoodDetailScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDe
         }
         FormSection("食品信息", Icons.Default.Info) {
             DetailRow("到期日", formatDate(item.expiryDate))
+            item.barcode?.let { DetailRow("商品条码", it) }
             item.productionDate?.let { DetailRow("生产日期", formatDate(it)) }
             item.tag?.let { DetailRow("类别", "${categoryEmoji(it)} $it") }
             item.location?.let { DetailRow("位置", it) }

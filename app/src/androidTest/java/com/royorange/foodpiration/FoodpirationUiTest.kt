@@ -50,10 +50,19 @@ class FoodpirationUiTest {
         composeRule.onNodeWithText("还没有食品").assertIsDisplayed()
     }
 
-    @Test fun productionDateOpensCalendar() {
+    @Test fun addFoodOffersScanAndManualMethods() {
         resetData()
         waitForCompose()
         composeRule.onNodeWithTag("add-food").performClick()
+        composeRule.onNodeWithTag("scan-add").assertIsDisplayed()
+        composeRule.onNodeWithTag("manual-add").assertIsDisplayed()
+        composeRule.onNodeWithText("扫码只填写商品名称，到期日仍需手动选择。").assertIsDisplayed()
+    }
+
+    @Test fun productionDateOpensCalendar() {
+        resetData()
+        waitForCompose()
+        openManualAdd()
         composeRule.onAllNodesWithContentDescription("选择日期")[0].performClick()
         onView(withId(android.R.id.button1)).inRoot(isDialog()).check(matches(isDisplayed()))
     }
@@ -180,7 +189,7 @@ class FoodpirationUiTest {
     @Test fun customCategoryIsAddedAndRemainsAvailable() {
         resetData()
         waitForCompose()
-        composeRule.onNodeWithTag("add-food").performClick()
+        openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
         composeRule.onNodeWithContentDescription("添加自定义类别").performScrollTo().performClick()
         composeRule.onNodeWithTag("custom-choice-input").performTextInput("早餐专用")
@@ -188,7 +197,7 @@ class FoodpirationUiTest {
         composeRule.onNodeWithTag("choice-早餐专用").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithContentDescription("返回").performClick()
         composeRule.onNodeWithText("放弃修改").performClick()
-        composeRule.onNodeWithTag("add-food").performClick()
+        openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
         composeRule.onNodeWithTag("choice-早餐专用").performScrollTo().assertIsDisplayed()
     }
@@ -197,7 +206,7 @@ class FoodpirationUiTest {
         resetData()
         seedFood("标签保护测试", tag = "测试专用类别")
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("标签保护测试").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("add-food").performClick()
+        openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
         composeRule.onNodeWithTag("choice-测试专用类别").performScrollTo().performTouchInput { longClick() }
         composeRule.onNodeWithContentDescription("删除测试专用类别").performClick()
@@ -210,7 +219,7 @@ class FoodpirationUiTest {
         resetData()
         seedFood("单位保护测试", quantity = "2", quantityUnit = "测试桶")
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("单位保护测试").fetchSemanticsNodes().isNotEmpty() }
-        composeRule.onNodeWithTag("add-food").performClick()
+        openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
         composeRule.onNodeWithText("点按选择；长按自定义单位可删除。").performScrollTo()
         composeRule.onNodeWithTag("add-unit").performSemanticsAction(SemanticsActions.OnClick)
@@ -227,6 +236,11 @@ class FoodpirationUiTest {
     }
 
     private fun app() = composeRule.activity.application as FoodpirationApplication
+
+    private fun openManualAdd() {
+        composeRule.onNodeWithTag("add-food").performClick()
+        composeRule.onNodeWithTag("manual-add").performClick()
+    }
 
     private fun resetData() {
         runBlocking { app().database.clearAllTables() }

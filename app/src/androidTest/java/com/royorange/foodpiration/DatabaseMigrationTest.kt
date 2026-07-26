@@ -19,7 +19,7 @@ class DatabaseMigrationTest {
 
     @After fun cleanup() { context.deleteDatabase(DB_NAME); context.deleteDatabase(DB_CHAIN_NAME) }
 
-    @Test fun migrate1Through4PreservesFoodAndBuildsCompleteSchema() {
+    @Test fun migrate1Through5PreservesFoodAndBuildsCompleteSchema() {
         context.deleteDatabase(DB_CHAIN_NAME)
         val legacy = FrameworkSQLiteOpenHelperFactory().create(SupportSQLiteOpenHelper.Configuration.builder(context).name(DB_CHAIN_NAME).callback(object : SupportSQLiteOpenHelper.Callback(1) {
             override fun onCreate(db: SupportSQLiteDatabase) {
@@ -32,14 +32,16 @@ class DatabaseMigrationTest {
         legacy.close()
 
         val database = Room.databaseBuilder(context, AppDatabase::class.java, DB_CHAIN_NAME)
-            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4)
+            .addMigrations(AppDatabase.MIGRATION_1_2, AppDatabase.MIGRATION_2_3, AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5)
             .allowMainThreadQueries().build()
         try {
             val food = runBlocking { database.foodDao().getAll().single() }
             assertEquals("legacy", food.name)
             assertEquals("饮料", food.tag)
             assertEquals(36, food.uuid.length)
+            assertEquals(null, food.barcode)
             database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM food_events").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)) }
+            database.openHelper.readableDatabase.query("SELECT COUNT(*) FROM barcode_catalog").use { cursor -> cursor.moveToFirst(); assertEquals(0, cursor.getInt(0)) }
         } finally { database.close() }
     }
 
@@ -60,7 +62,7 @@ class DatabaseMigrationTest {
         legacy.writableDatabase
         legacy.close()
 
-        val database = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME).addMigrations(AppDatabase.MIGRATION_3_4).allowMainThreadQueries().build()
+        val database = Room.databaseBuilder(context, AppDatabase::class.java, DB_NAME).addMigrations(AppDatabase.MIGRATION_3_4, AppDatabase.MIGRATION_4_5).allowMainThreadQueries().build()
         try {
             val food = runBlocking { database.foodDao().getAll().single() }
             assertEquals("牛奶", food.name)
@@ -75,7 +77,7 @@ class DatabaseMigrationTest {
     }
 
     companion object {
-        private const val DB_NAME = "migration-v3-v4"
-        private const val DB_CHAIN_NAME = "migration-v1-v4"
+        private const val DB_NAME = "migration-v3-v5"
+        private const val DB_CHAIN_NAME = "migration-v1-v5"
     }
 }

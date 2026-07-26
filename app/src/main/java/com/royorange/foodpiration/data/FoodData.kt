@@ -16,12 +16,14 @@ enum class ShelfLifeUnit(val label: String) { DAYS("天"), MONTHS("月"), YEARS(
 enum class FoodStatus { ACTIVE, CONSUMED, DISCARDED }
 enum class ReminderStage { DAY, WEEK, MONTH, TWO_MONTHS, THREE_MONTHS }
 enum class FoodEventType { CREATED, UPDATED, CONSUMED, DISCARDED, RESTORED, MOVED }
+enum class BarcodeNameSource { LOCAL, OPEN_FOOD_FACTS }
 
-@Entity(tableName = "foods", indices = [Index("uuid", unique = true), Index("expiryDate"), Index("status")])
+@Entity(tableName = "foods", indices = [Index("uuid", unique = true), Index("expiryDate"), Index("status"), Index("barcode")])
 data class FoodItem(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     @ColumnInfo(defaultValue = "''") val uuid: String = UUID.randomUUID().toString(),
     val name: String,
+    val barcode: String? = null,
     @ColumnInfo(name = "type") val tag: String? = null,
     val customLabel: String? = null,
     val productionDate: LocalDate? = null,
@@ -41,6 +43,14 @@ data class FoodItem(
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = System.currentTimeMillis(),
     val consumedAt: Long? = null,
+)
+
+@Entity(tableName = "barcode_catalog")
+data class BarcodeCatalogEntry(
+    @PrimaryKey val barcode: String,
+    val preferredName: String,
+    val source: BarcodeNameSource,
+    val updatedAt: Long = System.currentTimeMillis(),
 )
 
 @Entity(
@@ -80,6 +90,8 @@ class DbConverters {
     @TypeConverter fun stringToStage(value: String): ReminderStage = ReminderStage.valueOf(value)
     @TypeConverter fun eventTypeToString(value: FoodEventType): String = value.name
     @TypeConverter fun stringToEventType(value: String): FoodEventType = FoodEventType.valueOf(value)
+    @TypeConverter fun barcodeSourceToString(value: BarcodeNameSource): String = value.name
+    @TypeConverter fun stringToBarcodeSource(value: String): BarcodeNameSource = BarcodeNameSource.valueOf(value)
 }
 
 @Dao
@@ -120,12 +132,27 @@ interface FoodEventDao {
     @Query("DELETE FROM food_events") suspend fun clearAll()
 }
 
-@Database(entities = [FoodItem::class, ReminderDelivery::class, FoodEvent::class], version = 4, exportSchema = true)
+@Dao
+interface BarcodeCatalogDao {
+    @Query("SELECT * FROM barcode_catalog WHERE barcode = :barcode LIMIT 1")
+    suspend fun get(barcode: String): BarcodeCatalogEntry?
+    @Query("SELECT * FROM barcode_catalog")
+    suspend fun getAll(): List<BarcodeCatalogEntry>
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(entry: BarcodeCatalogEntry)
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertAll(entries: List<BarcodeCatalogEntry>)
+    @Query("DELETE FROM barcode_catalog")
+    suspend fun deleteAll()
+}
+
+@Database(entities = [FoodItem::class, ReminderDelivery::class, FoodEvent::class, BarcodeCatalogEntry::class], version = 5, exportSchema = true)
 @TypeConverters(DbConverters::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun foodDao(): FoodDao
     abstract fun reminderDeliveryDao(): ReminderDeliveryDao
     abstract fun foodEventDao(): FoodEventDao
+    abstract fun barcodeCatalogDao(): BarcodeCatalogDao
 
     companion object {
         val MIGRATION_1_2 = object : Migration(1, 2) {
@@ -183,8 +210,24 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE foods ADD COLUMN barcode TEXT")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_foods_barcode ON foods(barcode)")
+                db.execSQL("""
+                    CREATE TABLE IF NOT EXISTS barcode_catalog (
+                        barcode TEXT NOT NULL,
+                        preferredName TEXT NOT NULL,
+                        source TEXT NOT NULL,
+                        updatedAt INTEGER NOT NULL,
+                        PRIMARY KEY(barcode)
+                    )
+                """.trimIndent())
+            }
+        }
+
         fun create(context: Context): AppDatabase = Room.databaseBuilder(context.applicationContext, AppDatabase::class.java, "foodpiration.db")
-            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
+            .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
             .build()
     }
 }

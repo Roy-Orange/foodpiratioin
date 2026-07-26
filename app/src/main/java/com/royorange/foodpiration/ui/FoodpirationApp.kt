@@ -44,7 +44,9 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
     var zeroQuantityItem by remember { mutableStateOf<FoodItem?>(null) }
     var batchStatus by remember { mutableStateOf<FoodStatus?>(null) }
     var showMoveSheet by remember { mutableStateOf(false) }
-    val formDirty = state.showForm && state.form.copy(error = null) != state.formBaseline.copy(error = null)
+    var showAddMethod by remember { mutableStateOf(false) }
+    fun comparable(form:FormState)=form.copy(error=null,nameError=null,expiryError=null,quantityError=null,barcodeMessage=null,lookupInProgress=false,nameSource=null)
+    val formDirty = state.showForm && comparable(state.form) != comparable(state.formBaseline)
     val closeForm = { if (formDirty) confirmDiscardForm = true else viewModel.closeForm() }
     val pagerState = rememberPagerState(initialPage = state.tab.ordinal, pageCount = { AppTab.entries.size })
 
@@ -88,9 +90,15 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
         }
     }
     BackHandler(state.selectionMode) { viewModel.clearSelection() }
+    BackHandler(state.showScanner) { viewModel.closeScanner() }
     BackHandler(state.showForm) { closeForm() }
     BackHandler(state.showSettings) { viewModel.closeSettings() }
     BackHandler(state.detailFoodId != null) { viewModel.closeDetails() }
+
+    if (state.showScanner) {
+        BarcodeScannerScreen(viewModel::acceptScannedBarcode, viewModel::closeScanner, viewModel::manualFromScanner)
+        return
+    }
 
     Scaffold(
         modifier = Modifier.edgeSwipeBack(
@@ -101,12 +109,12 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
         topBar = { AppTopBar(state, { when { state.showForm -> closeForm(); state.showSettings -> viewModel.closeSettings(); else -> viewModel.closeDetails() } }, viewModel::openSettings, viewModel::selectTab, viewModel::clearSelection, viewModel::selectAllCurrent) },
         bottomBar = {
             when {
-                state.showForm -> SaveBar(state.form.editingId != 0L, state.isSaving, { viewModel.save() }, { viewModel.save(true) })
+                state.showForm -> SaveBar(state.form.editingId != 0L, state.form.barcode != null, state.isSaving, { viewModel.save() }, { viewModel.save(true) })
                 state.selectionMode -> SelectionBar({ batchStatus = FoodStatus.CONSUMED }, { batchStatus = FoodStatus.DISCARDED }, { showMoveSheet = true })
             }
         },
         floatingActionButton = {
-            if (!state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode && (state.tab != AppTab.INVENTORY || state.inventoryFoods.isNotEmpty())) ExtendedFloatingActionButton(onClick = viewModel::openNew, modifier = Modifier.heightIn(min=AppSizes.controlLarge).testTag("add-food"), shape=RoundedCornerShape(AppRadii.medium)) { Icon(Icons.Default.Add, "添加食品"); Spacer(Modifier.width(AppSpacing.sm)); Text("添加") }
+            if (!state.showForm && !state.showSettings && state.detailFoodId == null && !state.selectionMode && (state.tab != AppTab.INVENTORY || state.inventoryFoods.isNotEmpty())) ExtendedFloatingActionButton(onClick = { showAddMethod = true }, modifier = Modifier.heightIn(min=AppSizes.controlLarge).testTag("add-food"), shape=RoundedCornerShape(AppRadii.medium)) { Icon(Icons.Default.Add, "添加食品"); Spacer(Modifier.width(AppSpacing.sm)); Text("添加") }
         },
     ) { padding ->
         when {
@@ -117,13 +125,18 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
             state.detailFoodId != null -> FoodDetailScreen(state, viewModel, Modifier.padding(padding), { pendingDelete = it })
             else -> HorizontalPager(pagerState, Modifier.fillMaxSize().padding(padding).testTag("main-pager"), userScrollEnabled = !state.selectionMode) { page ->
                 when (AppTab.entries[page]) {
-                    AppTab.INVENTORY -> InventoryScreen(state, viewModel, Modifier.fillMaxSize(), { pendingDelete = it }, { zeroQuantityItem = it })
+                    AppTab.INVENTORY -> InventoryScreen(state, viewModel, Modifier.fillMaxSize(), { pendingDelete = it }, { zeroQuantityItem = it }) { showAddMethod = true }
                     AppTab.HISTORY -> HistoryScreen(state, viewModel, Modifier.fillMaxSize(), onDelete = { pendingDelete = it })
                 }
             }
         }
     }
 
+    if (showAddMethod) AddMethodSheet(
+        onDismiss = { showAddMethod = false },
+        onScan = { showAddMethod = false; viewModel.openScanner() },
+        onManual = { showAddMethod = false; viewModel.openNew() },
+    )
     pendingDelete?.let { item -> ConfirmDeleteDialog(item, { pendingDelete = null }) { viewModel.delete(item); pendingDelete = null; if (state.showForm) viewModel.closeForm(); if (state.detailFoodId != null) viewModel.closeDetails() } }
     zeroQuantityItem?.let { item -> ZeroQuantityDialog(item, { zeroQuantityItem = null }, { viewModel.consume(item); zeroQuantityItem = null }, { viewModel.discard(item); zeroQuantityItem = null }) }
     batchStatus?.let { status -> BatchStatusDialog(state.selectedFoodIds.size, status, { batchStatus = null }) { viewModel.batchMark(status); batchStatus = null } }
@@ -155,7 +168,18 @@ private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit
     }}
 }
 
-@Composable private fun SaveBar(editing: Boolean, saving: Boolean, onSave: () -> Unit, onSaveAndContinue: () -> Unit) { Surface(color=AppTheme.colors.glassStrong,shadowElevation = 10.dp) { BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(AppSpacing.md)) { val stacked=!editing&&(maxWidth<320.dp||LocalDensity.current.fontScale>=1.3f);if(stacked)Column(verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)){OutlinedButton(onSaveAndContinue,Modifier.fillMaxWidth().heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Text("保存并继续")};Button(onSave,Modifier.fillMaxWidth().heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else "  保存")}}else Row(horizontalArrangement=Arrangement.spacedBy(AppSpacing.sm)){if(!editing)OutlinedButton(onSaveAndContinue,Modifier.weight(1f).heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Text("保存并继续")};Button(onSave,Modifier.weight(1f).heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else if(editing)"  保存修改" else "  保存")}}} } }
+@Composable private fun SaveBar(editing: Boolean, scanned: Boolean, saving: Boolean, onSave: () -> Unit, onSaveAndContinue: () -> Unit) { Surface(color=AppTheme.colors.glassStrong,shadowElevation = 10.dp) { BoxWithConstraints(Modifier.fillMaxWidth().navigationBarsPadding().padding(AppSpacing.md)) { val stacked=!editing&&(maxWidth<320.dp||LocalDensity.current.fontScale>=1.3f);val continueLabel=if(scanned)"保存并继续扫描" else "保存并继续";if(stacked)Column(verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)){OutlinedButton(onSaveAndContinue,Modifier.fillMaxWidth().heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Text(continueLabel)};Button(onSave,Modifier.fillMaxWidth().heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else "  保存")}}else Row(horizontalArrangement=Arrangement.spacedBy(AppSpacing.sm)){if(!editing)OutlinedButton(onSaveAndContinue,Modifier.weight(1f).heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Text(continueLabel)};Button(onSave,Modifier.weight(1f).heightIn(min=AppSizes.control),enabled=!saving,shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Save,null);Text(if(saving)"  保存中…" else if(editing)"  保存修改" else "  保存")}}} } }
+
+@Composable private fun AddMethodSheet(onDismiss:()->Unit,onScan:()->Unit,onManual:()->Unit) {
+    ModalBottomSheet(onDismissRequest=onDismiss,shape=RoundedCornerShape(topStart=AppRadii.xLarge,topEnd=AppRadii.xLarge),containerColor=AppTheme.colors.glassStrong) {
+        Column(Modifier.fillMaxWidth().navigationBarsPadding().padding(horizontal=AppSpacing.lg,vertical=AppSpacing.md),verticalArrangement=Arrangement.spacedBy(AppSpacing.sm)) {
+            Text("添加食品",style=MaterialTheme.typography.titleLarge,fontWeight=FontWeight.Bold)
+            Button(onScan,Modifier.fillMaxWidth().heightIn(min=AppSizes.controlLarge).testTag("scan-add"),shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.QrCodeScanner,null);Text(" 扫描条码")}
+            OutlinedButton(onManual,Modifier.fillMaxWidth().heightIn(min=AppSizes.control).testTag("manual-add"),shape=RoundedCornerShape(AppRadii.medium)){Icon(Icons.Default.Edit,null);Text(" 手动添加")}
+            Text("扫码只填写商品名称，到期日仍需手动选择。",style=MaterialTheme.typography.bodySmall,color=AppTheme.colors.textSecondary)
+        }
+    }
+}
 @Composable private fun SelectionBar(onConsume: () -> Unit, onDiscard: () -> Unit, onMove: () -> Unit) { Surface(color=AppTheme.colors.glassStrong,shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(AppSpacing.sm), horizontalArrangement = Arrangement.SpaceEvenly) { TextButton(onConsume,Modifier.heightIn(min=AppSizes.touch)) { Icon(Icons.Default.Done, null); Text(" 吃完") }; TextButton(onDiscard, modifier = Modifier.heightIn(min=AppSizes.touch).testTag("batch-discard")) { Icon(Icons.Default.DeleteSweep, null); Text(" 丢弃") }; TextButton(onMove,Modifier.heightIn(min=AppSizes.touch)) { Icon(Icons.Default.Place, null); Text(" 移动") } } } }
 
 @Composable private fun ConfirmDeleteDialog(item: FoodItem, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(dismiss, title = { Text("永久删除 ${item.name}？") }, text = { Text("删除后无法恢复。") }, confirmButton = { TextButton(confirm) { Text("删除", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
