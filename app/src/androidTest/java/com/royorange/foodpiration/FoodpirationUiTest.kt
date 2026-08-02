@@ -2,6 +2,7 @@ package com.royorange.foodpiration
 
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotDisplayed
+import androidx.compose.ui.test.assertIsSelected
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -51,6 +52,26 @@ class FoodpirationUiTest {
         composeRule.onNodeWithContentDescription("Foodpiration").assertIsDisplayed()
         composeRule.onAllNodesWithText("库存")[0].assertIsDisplayed()
         composeRule.onNodeWithText("还没有食品").assertIsDisplayed()
+    }
+
+    @Test fun expiredFoodNoticeOpensExpiredHistorySection() {
+        resetData()
+        seedFood("过期提醒测试",expiryDate=LocalDate.now().minusDays(1))
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("expired-food-notice").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithText("有 1 个食品已过期").assertIsDisplayed()
+        composeRule.onNodeWithTag("expired-food-notice").performClick()
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("history-screen").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("history-section-expired").assertIsSelected()
+        composeRule.onNodeWithText("过期提醒测试").assertIsDisplayed()
+    }
+
+    @Test fun expiredFoodNoticeCanBeDismissed() {
+        resetData()
+        seedFood("关闭过期提醒测试",expiryDate=LocalDate.now().minusDays(1))
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("dismiss-expired-food-notice").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("dismiss-expired-food-notice").performClick()
+        composeRule.onAllNodesWithTag("expired-food-notice").assertCountEquals(0)
+        composeRule.onAllNodesWithText("库存")[0].assertIsDisplayed()
     }
 
     @Test fun settingsCanCloseWithRightSwipeFromLeftEdge() {
@@ -311,8 +332,8 @@ class FoodpirationUiTest {
         composeRule.waitForIdle()
     }
 
-    private fun seedFood(name: String, quantity: String? = null, tag: String? = null, quantityUnit: String? = quantity?.let { "盒" }): Long = runBlocking {
-        app().repository.save(FoodItem(name = name, tag = tag, quantity = quantity, quantityUnit = quantityUnit, expiryDate = LocalDate.now().plusDays(2)))
+    private fun seedFood(name: String, quantity: String? = null, tag: String? = null, quantityUnit: String? = quantity?.let { "盒" }, expiryDate: LocalDate = LocalDate.now().plusDays(2)): Long = runBlocking {
+        app().repository.save(FoodItem(name = name, tag = tag, quantity = quantity, quantityUnit = quantityUnit, expiryDate = expiryDate))
     }
 
     private fun waitForCompose() {

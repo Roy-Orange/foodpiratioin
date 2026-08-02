@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.sync.Mutex
 
 enum class AppTab { INVENTORY, HISTORY }
+enum class HistorySection { EXPIRED, CONSUMED, DISCARDED }
 enum class DateField { PRODUCTION, SHELF_LIFE, EXPIRY }
 enum class FormNameSource { LOCAL, OPEN_FOOD_FACTS }
 
@@ -38,7 +39,7 @@ internal fun choicesByUsage(choices: List<String>, usedValues: List<String?>): L
 }
 
 data class UiState(
-    val tab: AppTab = AppTab.INVENTORY, val showForm: Boolean = false, val showScanner: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(), val isRefreshingInventory: Boolean = false,
+    val tab: AppTab = AppTab.INVENTORY, val historySection: HistorySection = HistorySection.EXPIRED, val showForm: Boolean = false, val showScanner: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(), val isRefreshingInventory: Boolean = false,
     val form: FormState = FormState(), val formBaseline: FormState = FormState(), val isSaving: Boolean = false, val reminderTime: ReminderTime = ReminderTime(), val themeMode: AppThemeMode = AppThemeMode.SYSTEM, val selectedFoodIds: Set<Long> = emptySet(), val savedMessage: String? = null, val undoEventIds: List<Long> = emptyList(), val detailEvents: List<FoodEvent> = emptyList(), val customCategories: List<String> = emptyList(), val customLocations: List<String> = emptyList(), val customUnits: List<String> = emptyList(), val backup: BackupUiState = BackupUiState(),
 ) {
     val categories get() = choicesByUsage(DefaultFoodTags + customCategories + foods.mapNotNull { it.tag }, foods.map { it.tag })
@@ -52,8 +53,8 @@ data class UiState(
     val monthFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) in 8..30 }
     val laterFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) > 30 }
     val activeFoods get() = inventoryFoods
-    val consumedFoods get() = filteredFoods.filter { it.status == FoodStatus.CONSUMED }.sortedByDescending { it.consumedAt }
-    val discardedFoods get() = filteredFoods.filter { it.status == FoodStatus.DISCARDED }.sortedByDescending { it.consumedAt }
+    val consumedFoods get() = filteredFoods.filter { it.status == FoodStatus.CONSUMED }
+    val discardedFoods get() = filteredFoods.filter { it.status == FoodStatus.DISCARDED }
     val hasFilters get() = filter.query.isNotBlank() || filter.tags.isNotEmpty() || filter.customLabels.isNotEmpty() || filter.locations.isNotEmpty() || filter.quantityUnits.isNotEmpty() || filter.window != ExpiryWindow.ALL || filter.sort != FoodSort.EXPIRY || !filter.ascending
     val selectionMode get() = selectedFoodIds.isNotEmpty()
     val selectedFoods get() = foods.filter { it.id in selectedFoodIds }
@@ -83,6 +84,26 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun selectTab(tab: AppTab) = mutable.update { it.copy(tab = tab, showForm = false, showScanner = false, showSettings = false, detailFoodId = null, selectedFoodIds = emptySet()) }
+    fun selectHistorySection(section: HistorySection) = mutable.update { it.copy(historySection = section) }
+    fun showExpiredHistory() = mutable.update { state ->
+        state.copy(
+            tab = AppTab.HISTORY,
+            historySection = HistorySection.EXPIRED,
+            showForm = false,
+            showScanner = false,
+            showSettings = false,
+            detailFoodId = null,
+            selectedFoodIds = emptySet(),
+            filter = state.filter.copy(
+                query = "",
+                tags = emptySet(),
+                customLabels = emptySet(),
+                locations = emptySet(),
+                quantityUnits = emptySet(),
+                window = ExpiryWindow.ALL,
+            ),
+        )
+    }
     fun consumeSavedMessage() = mutable.update { it.copy(savedMessage = null, undoEventIds = emptyList()) }
     fun openNew() = openForm(FormState())
     fun openScanner() = mutable.update {

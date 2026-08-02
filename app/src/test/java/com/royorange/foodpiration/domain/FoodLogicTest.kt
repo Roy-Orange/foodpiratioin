@@ -88,6 +88,17 @@ class FoodLogicTest {
         assertEquals(listOf(2L,1L,3L), foods.applyFilter(FoodFilter(sort=FoodSort.LABEL)).map { it.id })
     }
 
+    @Test fun `foods can sort by creation time in both directions`() {
+        val date = LocalDate.now().plusDays(5)
+        val foods = listOf(
+            FoodItem(id=1,name="先录入",expiryDate=date,createdAt=100L),
+            FoodItem(id=2,name="最后录入",expiryDate=date,createdAt=300L),
+            FoodItem(id=3,name="中间录入",expiryDate=date,createdAt=200L),
+        )
+        assertEquals(listOf(1L,3L,2L),foods.applyFilter(FoodFilter(sort=FoodSort.CREATED,ascending=true)).map{it.id})
+        assertEquals(listOf(2L,3L,1L),foods.applyFilter(FoodFilter(sort=FoodSort.CREATED,ascending=false)).map{it.id})
+    }
+
     @Test fun `custom quantity units can filter foods`() {
         val date = LocalDate.now().plusDays(5)
         val foods = listOf(

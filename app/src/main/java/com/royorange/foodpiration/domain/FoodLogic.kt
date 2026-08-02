@@ -114,7 +114,7 @@ data class FoodFilter(
 )
 
 enum class ExpiryWindow { ALL, WEEK, MONTH, LATER }
-enum class FoodSort { EXPIRY, NAME, LABEL }
+enum class FoodSort { EXPIRY, CREATED, NAME, LABEL }
 
 fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence()
     .filter { filter.query.isBlank() || listOfNotNull(it.name, it.tag, it.customLabel).any { value -> value.contains(filter.query.trim(), ignoreCase = true) } }
@@ -133,6 +133,7 @@ fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence(
     }
     .sortedWith(when (filter.sort) {
         FoodSort.EXPIRY -> if (filter.ascending) compareBy { it.expiryDate } else compareByDescending { it.expiryDate }
+        FoodSort.CREATED -> if (filter.ascending) compareBy { it.createdAt } else compareByDescending { it.createdAt }
         FoodSort.NAME -> compareBy<FoodItem> { it.name.lowercase() }.thenBy { it.expiryDate }
         FoodSort.LABEL -> compareBy<FoodItem> { it.customLabel.isNullOrBlank() }.thenBy { it.customLabel.orEmpty().lowercase() }.thenBy { it.expiryDate }
     })
