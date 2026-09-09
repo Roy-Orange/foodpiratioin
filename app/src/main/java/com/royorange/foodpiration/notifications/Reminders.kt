@@ -16,7 +16,6 @@ import com.royorange.foodpiration.data.FoodItem
 import com.royorange.foodpiration.data.ReminderStage
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
-import java.time.Duration
 import java.time.LocalDate
 import java.time.ZonedDateTime
 import java.util.concurrent.TimeUnit
@@ -48,25 +47,28 @@ class ReminderPreferences(private val context: Context) {
 }
 
 object ReminderScheduler {
-    private const val UNIQUE_WORK = "daily-food-reminders"
+    internal const val UNIQUE_WORK = "daily-food-reminders"
 
-    suspend fun schedule(context: Context) {
-        scheduleAt(context, ReminderPreferences(context).time.first())
+    suspend fun schedule(context: Context, reschedule: Boolean = false) {
+        scheduleAt(context, ReminderPreferences(context).time.first(), reschedule)
     }
 
-    fun scheduleAt(context: Context, time: ReminderTime) {
-        val now = ZonedDateTime.now()
-        var next = now.withHour(time.hour).withMinute(time.minute).withSecond(0).withNano(0)
-        if (!next.isAfter(now)) next = next.plusDays(1)
+    suspend fun scheduleAt(context: Context, time: ReminderTime, reschedule: Boolean = true) {
         val request = PeriodicWorkRequestBuilder<ReminderWorker>(24, TimeUnit.HOURS, 30, TimeUnit.MINUTES)
-            .setInitialDelay(Duration.between(now, next))
+            .setNextScheduleTimeOverride(nextReminderTime(time).toInstant().toEpochMilli())
             .build()
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(
             UNIQUE_WORK,
-            ExistingPeriodicWorkPolicy.UPDATE,
+            if (reschedule) ExistingPeriodicWorkPolicy.UPDATE else ExistingPeriodicWorkPolicy.KEEP,
             request,
-        )
+        ).await()
     }
+}
+
+internal fun nextReminderTime(time: ReminderTime, now: ZonedDateTime = ZonedDateTime.now()): ZonedDateTime {
+    val clockTime = java.time.LocalTime.of(time.hour, time.minute)
+    val next = now.toLocalDate().atTime(clockTime).atZone(now.zone)
+    return if (next.isAfter(now)) next else now.toLocalDate().plusDays(1).atTime(clockTime).atZone(now.zone)
 }
 
 class ReminderWorker(
@@ -74,6 +76,13 @@ class ReminderWorker(
     params: WorkerParameters,
 ) : CoroutineWorker(context, params) {
     override suspend fun doWork(): Result {
+        val result = deliverReminders()
+        // Calculate the next local morning again so delays and daylight saving do not accumulate.
+        ReminderScheduler.schedule(applicationContext, reschedule = true)
+        return result
+    }
+
+    private suspend fun deliverReminders(): Result {
         val app = applicationContext as FoodpirationApplication
         val repository = app.repository
         val today = LocalDate.now()

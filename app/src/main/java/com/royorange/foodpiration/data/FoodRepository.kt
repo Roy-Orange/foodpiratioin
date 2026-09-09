@@ -105,6 +105,17 @@ class FoodRepository(private val database: AppDatabase) {
         if (stages.isNotEmpty()) deliveryDao.delete(foodId, stages)
     }
 
+    suspend fun restoreBackup(items: List<FoodItem>, catalog: List<BarcodeCatalogEntry>, mode: RestoreMode) =
+        database.withTransaction {
+            if (mode == RestoreMode.REPLACE) {
+                replaceAll(items)
+                replaceBarcodeEntries(catalog)
+            } else {
+                merge(items)
+                mergeBarcodeEntries(catalog)
+            }
+        }
+
     suspend fun replaceAll(items: List<FoodItem>) = database.withTransaction {
         deliveryDao.clearAll(); eventDao.clearAll(); foodDao.deleteAll(); foodDao.insertAll(items.map { it.copy(id = 0) })
     }

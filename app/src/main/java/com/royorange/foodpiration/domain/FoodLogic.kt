@@ -116,18 +116,18 @@ data class FoodFilter(
 enum class ExpiryWindow { ALL, WEEK, MONTH, LATER }
 enum class FoodSort { EXPIRY, CREATED, NAME, LABEL }
 
-fun List<FoodItem>.applyFilter(filter: FoodFilter): List<FoodItem> = asSequence()
+fun List<FoodItem>.applyFilter(filter: FoodFilter, today: LocalDate = LocalDate.now()): List<FoodItem> = asSequence()
     .filter { filter.query.isBlank() || listOfNotNull(it.name, it.tag, it.customLabel).any { value -> value.contains(filter.query.trim(), ignoreCase = true) } }
     .filter { filter.tags.isEmpty() || it.tag in filter.tags }
     .filter { filter.customLabels.isEmpty() || it.customLabel in filter.customLabels }
     .filter { filter.locations.isEmpty() || it.location in filter.locations }
     .filter { filter.quantityUnits.isEmpty() || it.quantityUnit in filter.quantityUnits }
     .filter {
-        val days = FoodDates.daysBetween(LocalDate.now(), it.expiryDate)
+        val days = FoodDates.daysBetween(today, it.expiryDate)
         when (filter.window) {
             ExpiryWindow.ALL -> true
             ExpiryWindow.WEEK -> days in 0..7
-            ExpiryWindow.MONTH -> days in 8..30
+            ExpiryWindow.MONTH -> days in 0..30
             ExpiryWindow.LATER -> days > 30
         }
     }

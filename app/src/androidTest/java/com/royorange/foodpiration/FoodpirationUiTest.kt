@@ -11,6 +11,9 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.hasTestTag
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.performSemanticsAction
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
@@ -35,6 +38,11 @@ import androidx.test.rule.GrantPermissionRule
 import org.junit.Rule
 import org.junit.Test
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import androidx.lifecycle.ViewModelProvider
+import com.royorange.foodpiration.ui.MainViewModel
+import com.royorange.foodpiration.domain.FoodSort
+import com.royorange.foodpiration.domain.ExpiryWindow
 import org.junit.rules.RuleChain
 import java.time.LocalDate
 
@@ -72,6 +80,80 @@ class FoodpirationUiTest {
         composeRule.onNodeWithTag("dismiss-expired-food-notice").performClick()
         composeRule.onAllNodesWithTag("expired-food-notice").assertCountEquals(0)
         composeRule.onAllNodesWithText("库存")[0].assertIsDisplayed()
+    }
+
+    @Test fun creationSortIsGlobalAcrossExpirySections() {
+        resetData()
+        val today = LocalDate.now()
+        runBlocking {
+            app().repository.save(FoodItem(name = "旧临期", expiryDate = today.plusDays(1), createdAt = 1))
+            app().repository.save(FoodItem(name = "新远期", expiryDate = today.plusDays(60), createdAt = 3))
+            app().repository.save(FoodItem(name = "中期", expiryDate = today.plusDays(15), createdAt = 2))
+        }
+        composeRule.runOnIdle {
+            ViewModelProvider(composeRule.activity)[MainViewModel::class.java].apply {
+                setSort(FoodSort.CREATED)
+                setAscending(false)
+            }
+        }
+        val newestTop = composeRule.onNodeWithText("新远期").fetchSemanticsNode().boundsInRoot.top
+        val middleTop = composeRule.onNodeWithText("中期").fetchSemanticsNode().boundsInRoot.top
+        val oldestTop = composeRule.onNodeWithText("旧临期").fetchSemanticsNode().boundsInRoot.top
+        assertTrue(newestTop < middleTop && middleTop < oldestTop)
+    }
+
+    @Test fun switchingToHistoryKeepsExpiredRecordsVisibleAfterWeekFilter() {
+        resetData()
+        seedFood("过期筛选测试", expiryDate = LocalDate.now().minusDays(1))
+        composeRule.runOnIdle {
+            ViewModelProvider(composeRule.activity)[MainViewModel::class.java].setWindow(ExpiryWindow.WEEK)
+        }
+        composeRule.onAllNodesWithText("记录")[0].performClick()
+        composeRule.onNodeWithText("过期筛选测试").assertIsDisplayed()
+        composeRule.onAllNodesWithText("库存")[0].performClick()
+        composeRule.runOnIdle {
+            assertEquals(ExpiryWindow.WEEK, ViewModelProvider(composeRule.activity)[MainViewModel::class.java].state.value.filter.window)
+        }
+    }
+
+    @Test fun dateRefreshUpdatesCardTextAndMovesExpiredFood() {
+        resetData()
+        val today = LocalDate.now()
+        seedFood("跨日食品", expiryDate = today)
+        seedFood("明日食品", expiryDate = today.plusDays(1))
+        composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("今天到期").fetchSemanticsNodes().isNotEmpty() }
+        composeRule.runOnIdle {
+            ViewModelProvider(composeRule.activity)[MainViewModel::class.java].refreshToday(today.plusDays(1))
+        }
+        composeRule.onNodeWithText("明日食品").assertIsDisplayed()
+        composeRule.onNodeWithText("今天到期").assertIsDisplayed()
+        composeRule.onNodeWithTag("expired-food-notice").performClick()
+        composeRule.onNodeWithText("跨日食品").assertIsDisplayed()
+        composeRule.onNodeWithText("已过期 1 天").assertIsDisplayed()
+    }
+
+    @Test fun systemBackFromRescanReturnsToUnsavedEdit() {
+        resetData()
+        val id = seedFood("重扫返回测试")
+        val item = runBlocking { app().repository.get(id)!! }
+        composeRule.runOnIdle {
+            ViewModelProvider(composeRule.activity)[MainViewModel::class.java].apply {
+                edit(item)
+                updateForm { it.copy(quantity = "3") }
+                rescanBarcode()
+            }
+        }
+        composeRule.onNodeWithTag("barcode-scanner-page").assertIsDisplayed()
+        androidx.test.espresso.Espresso.pressBack()
+        composeRule.onNodeWithText("编辑食品").assertIsDisplayed()
+        composeRule.runOnIdle {
+            val state = ViewModelProvider(composeRule.activity)[MainViewModel::class.java].state.value
+            assertTrue(state.showForm && !state.showScanner)
+            assertEquals(id, state.form.editingId)
+            assertEquals("3", state.form.quantity)
+        }
+        composeRule.onNodeWithContentDescription("返回").performClick()
+        composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
     }
 
     @Test fun settingsCanCloseWithRightSwipeFromLeftEdge() {
@@ -276,15 +358,20 @@ class FoodpirationUiTest {
         waitForCompose()
         openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
-        composeRule.onNodeWithContentDescription("添加自定义类别").performScrollTo().performClick()
+        composeRule.onNodeWithTag("category-choices").performScrollTo()
+            .performScrollToNode(hasContentDescription("添加自定义类别"))
+        composeRule.onNodeWithContentDescription("添加自定义类别").performClick()
         composeRule.onNodeWithTag("custom-choice-input").performTextInput("早餐专用")
         composeRule.onNodeWithTag("confirm-custom-choice").performClick()
-        composeRule.onNodeWithTag("choice-早餐专用").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("category-choices").performScrollToNode(hasTestTag("choice-早餐专用"))
+        composeRule.onNodeWithTag("choice-早餐专用").assertIsDisplayed()
         composeRule.onNodeWithContentDescription("返回").performClick()
         composeRule.onNodeWithText("放弃修改").performClick()
         openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
-        composeRule.onNodeWithTag("choice-早餐专用").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("category-choices").performScrollTo()
+            .performScrollToNode(hasTestTag("choice-早餐专用"))
+        composeRule.onNodeWithTag("choice-早餐专用").assertIsDisplayed()
     }
 
     @Test fun usedCustomCategoryCannotBeDeletedAndCanBeOpened() {
@@ -307,13 +394,16 @@ class FoodpirationUiTest {
         openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
         composeRule.onNodeWithText("点按选择；长按自定义单位可删除。").performScrollTo()
-        composeRule.onNodeWithTag("add-unit").performSemanticsAction(SemanticsActions.OnClick)
+        composeRule.onNodeWithTag("unit-choices").performScrollToNode(hasTestTag("add-unit"))
+        composeRule.onNodeWithTag("add-unit").performClick()
         composeRule.onNodeWithTag("custom-choice-input").performTextInput("测试箱")
         composeRule.onNodeWithTag("confirm-custom-choice").performClick()
         closeSoftKeyboard()
         composeRule.onNodeWithText("点按选择；长按自定义单位可删除。").performScrollTo()
-        composeRule.onNodeWithTag("choice-测试箱").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("choice-测试桶").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithTag("unit-choices").performScrollToNode(hasTestTag("choice-测试箱"))
+        composeRule.onNodeWithTag("choice-测试箱").assertIsDisplayed()
+        composeRule.onNodeWithTag("unit-choices").performScrollToNode(hasTestTag("choice-测试桶"))
+        composeRule.onNodeWithTag("choice-测试桶").performTouchInput { longClick() }
         composeRule.onNodeWithContentDescription("删除测试桶").performClick()
         composeRule.onNodeWithText("无法删除单位").assertIsDisplayed()
         composeRule.onNodeWithText("查看相关食品").performClick()

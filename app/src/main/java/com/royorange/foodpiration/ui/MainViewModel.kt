@@ -39,32 +39,39 @@ internal fun choicesByUsage(choices: List<String>, usedValues: List<String?>): L
 }
 
 data class UiState(
-    val tab: AppTab = AppTab.INVENTORY, val historySection: HistorySection = HistorySection.EXPIRED, val showForm: Boolean = false, val showScanner: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val filter: FoodFilter = FoodFilter(), val isRefreshingInventory: Boolean = false,
+    val tab: AppTab = AppTab.INVENTORY, val historySection: HistorySection = HistorySection.EXPIRED, val showForm: Boolean = false, val showScanner: Boolean = false, val showSettings: Boolean = false, val detailFoodId: Long? = null, val detailSnapshot: FoodItem? = null, val foods: List<FoodItem> = emptyList(), val inventoryFilter: FoodFilter = FoodFilter(), val historyFilter: FoodFilter = FoodFilter(), val isRefreshingInventory: Boolean = false,
+    val today: LocalDate = LocalDate.now(),
     val form: FormState = FormState(), val formBaseline: FormState = FormState(), val isSaving: Boolean = false, val reminderTime: ReminderTime = ReminderTime(), val themeMode: AppThemeMode = AppThemeMode.SYSTEM, val selectedFoodIds: Set<Long> = emptySet(), val savedMessage: String? = null, val undoEventIds: List<Long> = emptyList(), val detailEvents: List<FoodEvent> = emptyList(), val customCategories: List<String> = emptyList(), val customLocations: List<String> = emptyList(), val customUnits: List<String> = emptyList(), val backup: BackupUiState = BackupUiState(),
 ) {
     val categories get() = choicesByUsage(DefaultFoodTags + customCategories + foods.mapNotNull { it.tag }, foods.map { it.tag })
     val customLabels get() = foods.sortedByDescending { it.createdAt }.mapNotNull { it.customLabel }.distinct()
     val locations get() = choicesByUsage(DefaultFoodLocations + customLocations + foods.mapNotNull { it.location }, foods.map { it.location })
     val quantityUnits get() = choicesByUsage(DefaultQuantityUnits + customUnits + foods.mapNotNull { it.quantityUnit }, foods.map { it.quantityUnit })
-    val filteredFoods get() = foods.applyFilter(filter)
-    val inventoryFoods get() = filteredFoods.filter { it.status == FoodStatus.ACTIVE && !it.expiryDate.isBefore(LocalDate.now()) }
-    val expiredFoods get() = filteredFoods.filter { it.status == FoodStatus.ACTIVE && it.expiryDate.isBefore(LocalDate.now()) }
-    val weekFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) in 0..7 }
-    val monthFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) in 8..30 }
-    val laterFoods get() = inventoryFoods.filter { FoodDates.daysBetween(LocalDate.now(), it.expiryDate) > 30 }
+    val filter get() = if (tab == AppTab.INVENTORY) inventoryFilter else historyFilter
+    fun withFilter(value: FoodFilter) = if (tab == AppTab.INVENTORY) copy(inventoryFilter = value)
+        else copy(historyFilter = value.copy(window = ExpiryWindow.ALL))
+    val filteredFoods get() = foods.applyFilter(filter, today)
+    val inventoryFoods get() = foods.applyFilter(inventoryFilter, today).filter { it.status == FoodStatus.ACTIVE && !it.expiryDate.isBefore(today) }
+    private val historyFoods get() = foods.applyFilter(historyFilter.copy(window = ExpiryWindow.ALL), today)
+    val expiredFoods get() = historyFoods.filter { it.status == FoodStatus.ACTIVE && it.expiryDate.isBefore(today) }
+    val weekFoods get() = inventoryFoods.filter { FoodDates.daysBetween(today, it.expiryDate) in 0..7 }
+    val monthFoods get() = inventoryFoods.filter { FoodDates.daysBetween(today, it.expiryDate) in 8..30 }
+    val laterFoods get() = inventoryFoods.filter { FoodDates.daysBetween(today, it.expiryDate) > 30 }
     val activeFoods get() = inventoryFoods
-    val consumedFoods get() = filteredFoods.filter { it.status == FoodStatus.CONSUMED }
-    val discardedFoods get() = filteredFoods.filter { it.status == FoodStatus.DISCARDED }
+    val consumedFoods get() = historyFoods.filter { it.status == FoodStatus.CONSUMED }
+    val discardedFoods get() = historyFoods.filter { it.status == FoodStatus.DISCARDED }
     val hasFilters get() = filter.query.isNotBlank() || filter.tags.isNotEmpty() || filter.customLabels.isNotEmpty() || filter.locations.isNotEmpty() || filter.quantityUnits.isNotEmpty() || filter.window != ExpiryWindow.ALL || filter.sort != FoodSort.EXPIRY || !filter.ascending
     val selectionMode get() = selectedFoodIds.isNotEmpty()
     val selectedFoods get() = foods.filter { it.id in selectedFoodIds }
     val detailFood get() = foods.firstOrNull { it.id == detailFoodId } ?: detailSnapshot?.takeIf { it.id == detailFoodId }
 }
 
-class MainViewModel(application: Application) : AndroidViewModel(application) {
+class MainViewModel @JvmOverloads constructor(
+    application: Application,
+    private val repository: FoodRepository = (application as FoodpirationApplication).repository,
+    private val productLookup: ProductLookupService = (application as FoodpirationApplication).productLookup,
+) : AndroidViewModel(application) {
     private val app = application as FoodpirationApplication
-    private val repository = app.repository
-    private val productLookup = app.productLookup
     private val preferences = ReminderPreferences(application)
     private val backups = BackupManager(application, repository)
     private val photos = app.photoStore
@@ -74,6 +81,15 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private var detailEventsJob: Job? = null
     private val saveMutex = Mutex()
     private var photoImportGeneration = 0L
+    private var barcodeLookupJob: Job? = null
+    private var barcodeLookupGeneration = 0L
+
+    private fun cancelBarcodeLookup() {
+        barcodeLookupGeneration++
+        barcodeLookupJob?.cancel()
+    }
+
+    fun refreshToday(today: LocalDate = LocalDate.now()) = mutable.update { it.copy(today = today) }
 
     init {
         mutable.update { it.copy(
@@ -94,7 +110,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             showSettings = false,
             detailFoodId = null,
             selectedFoodIds = emptySet(),
-            filter = state.filter.copy(
+            historyFilter = state.historyFilter.copy(
                 query = "",
                 tags = emptySet(),
                 customLabels = emptySet(),
@@ -106,14 +122,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun consumeSavedMessage() = mutable.update { it.copy(savedMessage = null, undoEventIds = emptyList()) }
     fun openNew() = openForm(FormState())
-    fun openScanner() = mutable.update {
-        it.copy(showScanner = true, showForm = false, showSettings = false, detailFoodId = null, selectedFoodIds = emptySet(), form = FormState(), formBaseline = FormState())
+    fun openScanner() {
+        cancelBarcodeLookup()
+        mutable.update { it.copy(showScanner = true, showForm = false, showSettings = false, detailFoodId = null, selectedFoodIds = emptySet(), form = FormState(), formBaseline = FormState()) }
     }
     fun rescanBarcode() = mutable.update { it.copy(showScanner = true) }
     fun closeScanner() = mutable.update { it.copy(showScanner = false) }
-    fun manualFromScanner() = mutable.update {
-        val form = it.form.copy(barcode = null, nameSource = null, barcodeMessage = null, lookupInProgress = false)
-        it.copy(showScanner = false, showForm = true, form = form, formBaseline = form)
+    fun manualFromScanner() {
+        cancelBarcodeLookup()
+        mutable.update {
+            val form = it.form.copy(barcode = null, nameSource = null, barcodeMessage = null, lookupInProgress = false)
+            it.copy(showScanner = false, showForm = true, form = form)
+        }
     }
     fun acceptScannedBarcode(raw: String) {
         val barcode = BarcodeNormalizer.normalize(raw)
@@ -121,8 +141,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mutable.update { it.copy(savedMessage = "无法识别这个商品条码，请重新扫描") }
             return
         }
+        cancelBarcodeLookup()
+        val generation = barcodeLookupGeneration
         val initial = state.value.form.copy(
-            editingId = 0,
             barcode = barcode,
             name = "",
             nameSource = null,
@@ -131,12 +152,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             error = null,
             nameError = null,
         )
-        mutable.update { it.copy(showScanner = false, showForm = true, form = initial, formBaseline = initial) }
-        viewModelScope.launch {
+        mutable.update { it.copy(showScanner = false, showForm = true, form = initial) }
+        barcodeLookupJob = viewModelScope.launch {
             val local = repository.getBarcodeEntry(barcode)
             if (local != null) {
                 mutable.update { current ->
-                    if (current.form.barcode != barcode) current else {
+                    if (generation != barcodeLookupGeneration || current.form.barcode != barcode) current else {
                         val canFill = current.form.name.isBlank()
                         val updated = current.form.copy(
                             name = if (canFill) local.preferredName else current.form.name,
@@ -144,7 +165,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                             barcodeMessage = if (canFill) "来自本机记录" else "名称已由你修改",
                             lookupInProgress = false,
                         )
-                        current.copy(form = updated, formBaseline = if (canFill) updated else current.formBaseline)
+                        current.copy(form = updated)
                     }
                 }
                 return@launch
@@ -154,7 +175,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     val remoteName = result.name
                     if (remoteName != null) repository.saveBarcodeEntry(BarcodeCatalogEntry(barcode, remoteName, BarcodeNameSource.OPEN_FOOD_FACTS))
                     mutable.update { current ->
-                        if (current.form.barcode != barcode) current else {
+                        if (generation != barcodeLookupGeneration || current.form.barcode != barcode) current else {
                             val canFill = current.form.name.isBlank()
                             val message = when {
                                 !canFill -> "名称已由你修改"
@@ -167,13 +188,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                                 barcodeMessage = message,
                                 lookupInProgress = false,
                             )
-                            current.copy(form = updated, formBaseline = if (canFill) updated else current.formBaseline)
+                            current.copy(form = updated)
                         }
                     }
                 }
                 .onFailure {
                     mutable.update { current ->
-                        if (current.form.barcode != barcode) current else {
+                        if (generation != barcodeLookupGeneration || current.form.barcode != barcode) current else {
                             val updated = current.form.copy(barcodeMessage = if (current.form.name.isBlank()) "暂时无法联网查询，请手动填写" else "名称已由你修改", lookupInProgress = false)
                             current.copy(form = updated)
                         }
@@ -182,6 +203,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
     fun closeForm() {
+        cancelBarcodeLookup()
         photoImportGeneration++
         val pendingPath = state.value.form.photoPath
         mutable.update { it.copy(showForm = false, showScanner = false, form = FormState(), formBaseline = FormState()) }
@@ -189,10 +211,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
     fun openSettings() = mutable.update { it.copy(showSettings = true, showForm = false, detailFoodId = null, selectedFoodIds = emptySet()) }
     fun closeSettings() = mutable.update { it.copy(showSettings = false) }
-    fun setQuery(v: String) = mutable.update { it.copy(filter = it.filter.copy(query = v)) }
-    fun setAscending(v: Boolean) = mutable.update { it.copy(filter = it.filter.copy(ascending = v)) }
-    fun setSort(v: FoodSort) = mutable.update { it.copy(filter = it.filter.copy(sort = v)) }
-    fun setWindow(v: ExpiryWindow) = mutable.update { it.copy(filter = it.filter.copy(window = v)) }
+    fun setQuery(v: String) = mutable.update { it.withFilter(it.filter.copy(query = v)) }
+    fun setAscending(v: Boolean) = mutable.update { it.withFilter(it.filter.copy(ascending = v)) }
+    fun setSort(v: FoodSort) = mutable.update { it.withFilter(it.filter.copy(sort = v)) }
+    fun setWindow(v: ExpiryWindow) = mutable.update { it.withFilter(it.filter.copy(window = v)) }
     fun refreshInventory() = viewModelScope.launch {
         mutable.update { it.copy(isRefreshingInventory = true) }
         try {
@@ -202,11 +224,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             mutable.update { it.copy(isRefreshingInventory = false) }
         }
     }
-    fun toggleTag(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(tags = s.filter.tags.toMutableSet().apply { if (!add(v)) remove(v) })) }
-    fun toggleCustomLabel(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(customLabels = s.filter.customLabels.toMutableSet().apply { if (!add(v)) remove(v) })) }
-    fun toggleLocation(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(locations = s.filter.locations.toMutableSet().apply { if (!add(v)) remove(v) })) }
-    fun toggleQuantityUnit(v: String) = mutable.update { s -> s.copy(filter = s.filter.copy(quantityUnits = s.filter.quantityUnits.toMutableSet().apply { if (!add(v)) remove(v) })) }
-    fun clearFilters(keepQuery: Boolean = true) = mutable.update { it.copy(filter = FoodFilter(query = if (keepQuery) it.filter.query else "")) }
+    fun toggleTag(v: String) = mutable.update { s -> s.withFilter(s.filter.copy(tags = s.filter.tags.toMutableSet().apply { if (!add(v)) remove(v) })) }
+    fun toggleCustomLabel(v: String) = mutable.update { s -> s.withFilter(s.filter.copy(customLabels = s.filter.customLabels.toMutableSet().apply { if (!add(v)) remove(v) })) }
+    fun toggleLocation(v: String) = mutable.update { s -> s.withFilter(s.filter.copy(locations = s.filter.locations.toMutableSet().apply { if (!add(v)) remove(v) })) }
+    fun toggleQuantityUnit(v: String) = mutable.update { s -> s.withFilter(s.filter.copy(quantityUnits = s.filter.quantityUnits.toMutableSet().apply { if (!add(v)) remove(v) })) }
+    fun clearFilters(keepQuery: Boolean = true) = mutable.update { it.withFilter(FoodFilter(query = if (keepQuery) it.filter.query else "")) }
     fun toggleSelection(id: Long) = mutable.update { state -> state.copy(selectedFoodIds = state.selectedFoodIds.toMutableSet().apply { if (!add(id)) remove(id) }) }
     fun clearSelection() = mutable.update { it.copy(selectedFoodIds = emptySet()) }
     fun selectAllCurrent() = mutable.update { it.copy(selectedFoodIds = it.inventoryFoods.map(FoodItem::id).toSet()) }
@@ -276,6 +298,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun openForm(form: FormState) {
+        cancelBarcodeLookup()
         photoImportGeneration++
         mutable.update { it.copy(showForm=true, showScanner=false, showSettings=false, detailFoodId=null, selectedFoodIds=emptySet(), form=form, formBaseline=form) }
     }
@@ -375,8 +398,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val today = LocalDate.now()
             state.copy(
                 tab = if (matching.any { food -> food.status == FoodStatus.ACTIVE && !food.expiryDate.isBefore(today) }) AppTab.INVENTORY else AppTab.HISTORY,
-                filter = filter,
-            )
+            ).withFilter(filter)
         }
     }
     private fun updateDictionaries(key: String, values: List<String>) = mutable.update { state -> when (key) {

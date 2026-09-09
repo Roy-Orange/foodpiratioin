@@ -11,6 +11,8 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertThrows
+import org.junit.Assert.assertTrue
+import org.junit.Assert.assertFalse
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.time.LocalDate
@@ -100,6 +102,64 @@ class BackupSharingTest {
         } finally { database.close(); localPhoto.delete() }
     }
 
+    @Test fun catalogFailureRollsBackFoodsAndKeepsOriginalPhotos() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        for (mode in RestoreMode.entries) {
+            val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+            val uuid = UUID.randomUUID().toString()
+            val localPhoto = File(context.cacheDir, "original-$uuid.jpg").apply { writeText("original") }
+            try {
+                val repository = FoodRepository(database)
+                repository.save(FoodItem(uuid = uuid, name = "original", expiryDate = LocalDate.now(), photoPath = localPhoto.absolutePath, updatedAt = 1))
+                repository.saveBarcodeEntry(BarcodeCatalogEntry("12345670", "original catalog", BarcodeNameSource.LOCAL))
+                val before = repository.getAll()
+                val catalogBefore = repository.getBarcodeEntries()
+                database.openHelper.writableDatabase.execSQL("""
+                    CREATE TRIGGER fail_catalog BEFORE INSERT ON barcode_catalog
+                    WHEN NEW.barcode = '4006381333931'
+                    BEGIN SELECT RAISE(ABORT, 'simulated catalog write failure'); END
+                """.trimIndent())
+                val catalog = JSONArray().put(JSONObject().apply {
+                    put("barcode", "4006381333931"); put("preferredName", "incoming")
+                    put("source", "LOCAL"); put("updatedAt", 2)
+                })
+                val uri = backupUri(context, 1, JSONArray().put(foodJson(uuid, 2)), mapOf(
+                    "photos/$uuid.jpg" to "incoming photo".toByteArray(),
+                    "barcode_catalog.json" to catalog.toString().toByteArray(),
+                ))
+                val failure = runCatching { BackupManager(context, repository).restore(uri, mode) }.exceptionOrNull()
+                assertNotNull(failure)
+                assertTrue(failure.toString().contains("simulated catalog write failure"))
+                assertEquals(before, repository.getAll())
+                assertEquals(catalogBefore, repository.getBarcodeEntries())
+                assertEquals("original", localPhoto.readText())
+                assertFalse(File(context.filesDir, "food_photos").listFiles().orEmpty().any { it.name.startsWith("$uuid-restore-") })
+            } finally { database.close(); localPhoto.delete() }
+        }
+    }
+
+    @Test fun successfulRestoreCommitsCatalogAndPhotoTogether() = runBlocking {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val database = Room.inMemoryDatabaseBuilder(context, AppDatabase::class.java).build()
+        var restoredPhoto: File? = null
+        try {
+            val repository = FoodRepository(database)
+            val uuid = UUID.randomUUID().toString()
+            val catalog = JSONArray().put(JSONObject().apply {
+                put("barcode", "4006381333931"); put("preferredName", "incoming")
+                put("source", "LOCAL"); put("updatedAt", 2)
+            })
+            val uri = backupUri(context, 1, JSONArray().put(foodJson(uuid, 2)), mapOf(
+                "photos/$uuid.jpg" to "photo".toByteArray(),
+                "barcode_catalog.json" to catalog.toString().toByteArray(),
+            ))
+            assertEquals(1, BackupManager(context, repository).restore(uri, RestoreMode.REPLACE))
+            restoredPhoto = File(repository.getAll().single().photoPath!!)
+            assertEquals("photo", restoredPhoto.readText())
+            assertEquals("incoming", repository.getBarcodeEntry("4006381333931")?.preferredName)
+        } finally { database.close(); restoredPhoto?.delete() }
+    }
+
     private fun foodJson(uuid: String, updatedAt: Long) = JSONObject().apply {
         put("uuid", uuid); put("name", "incoming"); put("expiryDate", "2026-08-01"); put("updatedAt", updatedAt)
     }
@@ -109,7 +169,8 @@ class BackupSharingTest {
         ZipOutputStream(target.outputStream()).use { zip ->
             val manifest = JSONObject().apply {
                 put("formatVersion", BackupManager.FORMAT_VERSION); put("exportedAt", "2026-07-18T00:00:00")
-                put("foodCount", manifestFoodCount); put("photoCount", extras.size)
+                put("foodCount", manifestFoodCount); put("photoCount", extras.keys.count { it.startsWith("photos/") })
+                put("catalogCount", extras["barcode_catalog.json"]?.let { JSONArray(String(it)).length() } ?: 0)
             }
             mapOf("manifest.json" to manifest.toString().toByteArray(), "foods.json" to foods.toString().toByteArray()).plus(extras).forEach { (name, bytes) ->
                 zip.putNextEntry(ZipEntry(name)); zip.write(bytes); zip.closeEntry()

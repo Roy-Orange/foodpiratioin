@@ -46,7 +46,7 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
     var showTodayMeal by remember { mutableStateOf(false) }
     var showFilters by remember { mutableStateOf(false) }
     var overviewExpanded by rememberSaveable { mutableStateOf(false) }
-    var expiredNoticeDismissed by rememberSaveable { mutableStateOf(false) }
+    var expiredNoticeDismissed by rememberSaveable(state.today, state.foods.count { it.status == FoodStatus.ACTIVE && it.expiryDate.isBefore(state.today) }) { mutableStateOf(false) }
     var revealedFoodId by remember { mutableStateOf<Long?>(null) }
     var foodSwipeResetKey by remember { mutableIntStateOf(0) }
     fun resetFoodSwipes(){
@@ -103,7 +103,7 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
                 }
             }
             if(state.hasFilters)item(key="active-filters"){ActiveFilterChips(state,vm)}
-            val expiredCount=state.foods.count{it.status==FoodStatus.ACTIVE&&it.expiryDate.isBefore(LocalDate.now())}
+            val expiredCount=state.foods.count{it.status==FoodStatus.ACTIVE&&it.expiryDate.isBefore(state.today)}
             if(expiredCount>0&&!expiredNoticeDismissed) item(key="expired-food-notice") {
                 ExpiredFoodNotice(
                     count=expiredCount,
@@ -112,10 +112,17 @@ fun InventoryScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDel
                 )
             }
             if (state.inventoryFoods.isEmpty()) item { EmptyState(state.hasFilters, onAdd) { vm.clearFilters(false) } }
-            else {
+            else if (state.filter.sort == FoodSort.EXPIRY && state.filter.ascending) {
                 foodSection("7 天内", state.weekFoods, appColors.expiryWeek, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
-                foodSection("30 天内", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
+                foodSection("8–30 天", state.monthFoods, appColors.expiryMonth, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
                 foodSection("更晚", state.laterFoods, appColors.expiryLater, state, vm, onDelete, onZeroQuantity, revealedFoodId, foodSwipeResetKey, {revealedFoodId=it}) {id->if(revealedFoodId==id)revealedFoodId=null}
+            } else {
+                items(state.inventoryFoods, key = { it.uuid }) { item ->
+                    FoodSwipeCard(item, vm, onDelete, onZeroQuantity, state.selectionMode,
+                        item.id in state.selectedFoodIds, { vm.toggleSelection(item.id) },
+                        item.id == revealedFoodId, foodSwipeResetKey, { revealedFoodId = item.id },
+                        { if (revealedFoodId == item.id) revealedFoodId = null })
+                }
             }
         }
         PullToRefreshDefaults.Indicator(
@@ -168,8 +175,8 @@ private fun androidx.compose.foundation.lazy.LazyListScope.foodSection(title: St
 }
 
 @Composable private fun CompactExpiryOverview(state: UiState, vm: MainViewModel, onTodayMeal:()->Unit, onCollapse:()->Unit) {
-    val active=state.foods.filter{it.status==FoodStatus.ACTIVE&&!it.expiryDate.isBefore(LocalDate.now())};val today=LocalDate.now()
-    val week=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..7};val month=active.count{FoodDates.daysBetween(today,it.expiryDate) in 8..30}
+    val active=state.foods.filter{it.status==FoodStatus.ACTIVE&&!it.expiryDate.isBefore(state.today)};val today=state.today
+    val week=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..7};val month=active.count{FoodDates.daysBetween(today,it.expiryDate) in 0..30}
     Card(shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=MaterialTheme.colorScheme.primaryContainer)) {
         Row(Modifier.fillMaxWidth().heightIn(min=68.dp).padding(AppSpacing.xs),verticalAlignment=Alignment.CenterVertically){
             OverviewMetric("库存",active.size,state.filter.window==ExpiryWindow.ALL,Modifier.weight(1f)){vm.setWindow(ExpiryWindow.ALL)}
@@ -230,7 +237,7 @@ private fun windowLabel(window:ExpiryWindow)=when(window){ExpiryWindow.ALL->"全
         Column(Modifier.fillMaxWidth().fillMaxHeight(.9f).navigationBarsPadding()) {
             Text("筛选与排序",style=MaterialTheme.typography.titleLarge,modifier=Modifier.padding(horizontal=AppSpacing.xl,vertical=AppSpacing.sm))
             LazyColumn(Modifier.weight(1f),contentPadding=PaddingValues(horizontal=20.dp,vertical=4.dp)) {
-                item { Text("到期时间",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ExpiryWindow.entries.forEach{value->FilterChip(value==state.filter.window,{vm.setWindow(value)},{Text(windowLabel(value))})}} }
+                if (state.tab == AppTab.INVENTORY) item { Text("到期时间",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=8.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){ExpiryWindow.entries.forEach{value->FilterChip(value==state.filter.window,{vm.setWindow(value)},{Text(windowLabel(value))})}} }
                 item { Text("类别",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.categories.forEach{tag->FilterChip(tag in state.filter.tags,{vm.toggleTag(tag)},{Text("${categoryEmoji(tag)} $tag")})}} }
                 if(state.customLabels.isNotEmpty()) item { Text("自定义标签",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.customLabels.forEach{label->FilterChip(label in state.filter.customLabels,{vm.toggleCustomLabel(label)},{Text("🏷️ $label")})}} }
                 item { Text("位置",fontWeight=FontWeight.SemiBold,modifier=Modifier.padding(top=16.dp,bottom=6.dp));FlowRow(horizontalArrangement=Arrangement.spacedBy(8.dp)){state.locations.forEach{location->FilterChip(location in state.filter.locations,{vm.toggleLocation(location)},{Text(location)})}} }

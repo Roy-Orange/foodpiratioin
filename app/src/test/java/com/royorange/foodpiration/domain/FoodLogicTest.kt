@@ -60,7 +60,7 @@ class FoodLogicTest {
         assertEquals(listOf(1L, 2L, 3L), foods.applyFilter(FoodFilter(ascending = false)).map { it.id })
     }
 
-    @Test fun `expiry window filters use exclusive buckets`() {
+    @Test fun `thirty day filter includes today and the first week`() {
         val today = LocalDate.now()
         val foods = listOf(
             FoodItem(id = 1, name = "今天", expiryDate = today),
@@ -72,7 +72,7 @@ class FoodLogicTest {
         )
 
         assertEquals(listOf(1L, 2L), foods.applyFilter(FoodFilter(window = ExpiryWindow.WEEK)).map { it.id })
-        assertEquals(listOf(3L, 4L), foods.applyFilter(FoodFilter(window = ExpiryWindow.MONTH)).map { it.id })
+        assertEquals(listOf(1L, 2L, 3L, 4L), foods.applyFilter(FoodFilter(window = ExpiryWindow.MONTH)).map { it.id })
         assertEquals(listOf(5L), foods.applyFilter(FoodFilter(window = ExpiryWindow.LATER)).map { it.id })
     }
 

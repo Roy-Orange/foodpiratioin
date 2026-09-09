@@ -50,7 +50,7 @@ import java.time.LocalDate
 
 @Composable
 fun TodayMealWheel(state: UiState, vm: MainViewModel, onDismiss: () -> Unit) {
-    val active = state.foods.filter { it.status == FoodStatus.ACTIVE && !it.expiryDate.isBefore(LocalDate.now()) }.sortedBy { it.expiryDate }
+    val active = state.foods.filter { it.status == FoodStatus.ACTIVE && !it.expiryDate.isBefore(LocalFoodDate.current) }.sortedBy { it.expiryDate }
     var scopeMode by remember { mutableStateOf(MealScopeMode.ALL) }
     var selectedTags by remember { mutableStateOf(emptySet<String>()) }
     var selectedCustomLabels by remember { mutableStateOf(emptySet<String>()) }
@@ -312,8 +312,8 @@ private fun MealWheel(items: List<FoodItem>, rotation: Float, modifier: Modifier
     }
 }
 
-private fun mealExpiryLabel(item: FoodItem): String {
-    val days = FoodDates.daysBetween(LocalDate.now(), item.expiryDate)
+@Composable private fun mealExpiryLabel(item: FoodItem): String {
+    val days = FoodDates.daysBetween(LocalFoodDate.current, item.expiryDate)
     return when { days < 0 -> "已过期 ${-days} 天，请优先处理"; days == 0 -> "今天到期"; days == 1 -> "明天到期"; else -> "剩 $days 天" }
 }
 

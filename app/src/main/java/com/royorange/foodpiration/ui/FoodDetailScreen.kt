@@ -73,15 +73,15 @@ fun FoodDetailScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDe
 
 @Composable private fun DetailRow(label: String, value: String) { BoxWithConstraints(Modifier.fillMaxWidth().padding(vertical = 5.dp)) { if(maxWidth<320.dp||LocalDensity.current.fontScale>=1.3f)Column{Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant);Text(value,fontWeight=FontWeight.Medium)}else Row{Text(label,color=MaterialTheme.colorScheme.onSurfaceVariant,modifier=Modifier.width(88.dp));Text(value,fontWeight=FontWeight.Medium)} } }
 @Composable private fun AdaptiveActions(first:@Composable (Modifier)->Unit,second:@Composable (Modifier)->Unit){BoxWithConstraints(Modifier.fillMaxWidth()){if(maxWidth<320.dp||LocalDensity.current.fontScale>=1.3f)Column(verticalArrangement=Arrangement.spacedBy(8.dp)){first(Modifier.fillMaxWidth());second(Modifier.fillMaxWidth())}else Row(horizontalArrangement=Arrangement.spacedBy(10.dp)){first(Modifier.weight(1f));second(Modifier.weight(1f))}}}
-private fun detailStatus(item: FoodItem): String = when (item.status) {
+@Composable private fun detailStatus(item: FoodItem): String = when (item.status) {
     FoodStatus.CONSUMED -> "已吃完"
     FoodStatus.DISCARDED -> "已丢弃"
-    FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalDate.now(), item.expiryDate).let { when { it < 0 -> "已过期 ${-it} 天"; it == 0 -> "今天到期"; else -> "剩 $it 天" } }
+    FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalFoodDate.current, item.expiryDate).let { when { it < 0 -> "已过期 ${-it} 天"; it == 0 -> "今天到期"; else -> "剩 $it 天" } }
 }
 @Composable private fun detailStatusColor(item: FoodItem) = when(item.status){
     FoodStatus.CONSUMED -> AppTheme.colors.expiryInactive
     FoodStatus.DISCARDED -> AppTheme.colors.expiryExpired
-    FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalDate.now(),item.expiryDate).let { when { it < 0 -> AppTheme.colors.expiryExpired; it == 0 -> AppTheme.colors.expiryToday; it <= 7 -> AppTheme.colors.expiryWeek; it <= 30 -> AppTheme.colors.expiryMonth; else -> AppTheme.colors.expiryLater } }
+    FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalFoodDate.current,item.expiryDate).let { when { it < 0 -> AppTheme.colors.expiryExpired; it == 0 -> AppTheme.colors.expiryToday; it <= 7 -> AppTheme.colors.expiryWeek; it <= 30 -> AppTheme.colors.expiryMonth; else -> AppTheme.colors.expiryLater } }
 }
 private fun eventLabel(event: FoodEvent) = when (event.type) {
     FoodEventType.CREATED -> "添加食品"

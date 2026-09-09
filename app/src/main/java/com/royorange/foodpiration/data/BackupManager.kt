@@ -5,6 +5,7 @@ import android.net.Uri
 import androidx.core.content.FileProvider
 import androidx.documentfile.provider.DocumentFile
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
@@ -67,6 +68,7 @@ class BackupManager(private val context: Context, private val repository: FoodRe
     suspend fun restore(uri: Uri, mode: RestoreMode): Int = withContext(Dispatchers.IO) {
         val parsed = parseAndStage(uri)
         val promoted = mutableListOf<File>()
+        var committed = false
         try {
             val localByUuid = repository.getAll().associateBy { it.uuid }
             val winners = parsed.foods.filter { incoming ->
@@ -78,26 +80,29 @@ class BackupManager(private val context: Context, private val repository: FoodRe
                 val staged = parsed.photos[food.uuid]
                 val newPath = staged?.let {
                     val target = File(photoDirectory, "${food.uuid}-restore-$token.${safeExtension(it.extension)}")
-                    it.copyTo(target, overwrite = false)
                     promoted += target
+                    it.copyTo(target, overwrite = false)
                     target.absolutePath
                 }
                 food.uuid to food.copy(photoPath = newPath)
             }
             val restored = parsed.foods.map { restoredByUuid[it.uuid] ?: it }
-            if (mode == RestoreMode.REPLACE) repository.replaceAll(restored) else repository.merge(restored)
-            if (mode == RestoreMode.REPLACE) repository.replaceBarcodeEntries(parsed.catalog) else repository.mergeBarcodeEntries(parsed.catalog)
+            // Finish the transaction and record its result together, even if the caller leaves.
+            withContext(NonCancellable) {
+                repository.restoreBackup(restored, parsed.catalog, mode)
+                committed = true
+            }
 
             val oldPaths = if (mode == RestoreMode.REPLACE) localByUuid.values.mapNotNull { it.photoPath }
             else winners.mapNotNull { localByUuid[it.uuid]?.photoPath }
             val retained = restoredByUuid.values.mapNotNullTo(mutableSetOf()) { it.photoPath }
-            oldPaths.filterNot { it in retained }.forEach { File(it).delete() }
+            oldPaths.filterNot { it in retained }.forEach { runCatching { File(it).delete() } }
             parsed.foods.size
         } catch (error: Throwable) {
-            promoted.forEach(File::delete)
+            if (!committed) promoted.forEach { runCatching { it.delete() } }
             throw error
         } finally {
-            parsed.stagingDir.deleteRecursively()
+            runCatching { parsed.stagingDir.deleteRecursively() }
         }
     }
 

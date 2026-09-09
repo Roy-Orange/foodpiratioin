@@ -37,6 +37,14 @@ import com.royorange.foodpiration.ui.theme.AppTheme
 
 @Composable
 fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: Long? = null, incomingBackupUri: Uri? = null, onIncomingBackupConsumed: () -> Unit = {}) {
+    CalendarRefresh(viewModel)
+    CompositionLocalProvider(LocalFoodDate provides state.today) {
+        FoodpirationContent(viewModel, state, requestedFoodId, incomingBackupUri, onIncomingBackupConsumed)
+    }
+}
+
+@Composable
+private fun FoodpirationContent(viewModel: MainViewModel, state: UiState, requestedFoodId: Long?, incomingBackupUri: Uri?, onIncomingBackupConsumed: () -> Unit) {
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     var confirmDiscardForm by remember { mutableStateOf(false) }
@@ -91,7 +99,7 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
     }
     BackHandler(state.selectionMode) { viewModel.clearSelection() }
     BackHandler(state.showScanner) { viewModel.closeScanner() }
-    BackHandler(state.showForm) { closeForm() }
+    BackHandler(state.showForm && !state.showScanner) { closeForm() }
     BackHandler(state.showSettings) { viewModel.closeSettings() }
     BackHandler(state.detailFoodId != null) { viewModel.closeDetails() }
 
@@ -125,8 +133,8 @@ fun FoodpirationApp(viewModel: MainViewModel, state: UiState, requestedFoodId: L
             state.detailFoodId != null -> FoodDetailScreen(state, viewModel, Modifier.padding(padding), { pendingDelete = it })
             else -> HorizontalPager(pagerState, Modifier.fillMaxSize().padding(padding).testTag("main-pager"), userScrollEnabled = !state.selectionMode) { page ->
                 when (AppTab.entries[page]) {
-                    AppTab.INVENTORY -> InventoryScreen(state, viewModel, Modifier.fillMaxSize(), { pendingDelete = it }, { zeroQuantityItem = it }) { showAddMethod = true }
-                    AppTab.HISTORY -> HistoryScreen(state, viewModel, Modifier.fillMaxSize(), onDelete = { pendingDelete = it })
+                    AppTab.INVENTORY -> InventoryScreen(state.copy(tab = AppTab.INVENTORY), viewModel, Modifier.fillMaxSize(), { pendingDelete = it }, { zeroQuantityItem = it }) { showAddMethod = true }
+                    AppTab.HISTORY -> HistoryScreen(state.copy(tab = AppTab.HISTORY), viewModel, Modifier.fillMaxSize(), onDelete = { pendingDelete = it })
                 }
             }
         }
