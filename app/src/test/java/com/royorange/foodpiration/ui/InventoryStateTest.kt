@@ -1,6 +1,7 @@
 package com.royorange.foodpiration.ui
 
 import com.royorange.foodpiration.data.FoodItem
+import com.royorange.foodpiration.data.FoodStatus
 import com.royorange.foodpiration.domain.*
 import org.junit.Assert.*
 import org.junit.Test
@@ -43,5 +44,44 @@ class InventoryStateTest {
         val state = UiState(today = today, foods = foods, inventoryFilter = FoodFilter(sort = FoodSort.CREATED, ascending = false))
         assertEquals(listOf(2L, 3L, 1L), state.inventoryFoods.map { it.id })
         assertEquals(listOf(1L, 3L, 2L), state.withFilter(state.filter.copy(ascending = true)).inventoryFoods.map { it.id })
+    }
+
+    @Test fun `home summary ignores active filters and excludes processed foods`() {
+        val foods=listOf(
+            FoodItem(id=1,name="今天",expiryDate=today),
+            FoodItem(id=2,name="本周",expiryDate=today.plusDays(6)),
+            FoodItem(id=3,name="吃完",expiryDate=today,status=FoodStatus.CONSUMED),
+        )
+        val state=UiState(today=today,foods=foods,inventoryFilter=FoodFilter(query="不存在"))
+        assertTrue(state.inventoryFoods.isEmpty())
+        assertEquals(1,state.todayCount)
+        assertEquals(2,state.nextSevenDaysCount)
+    }
+
+    @Test fun `repurchase keeps a positive quantity with its unit and clears a zero pair`() {
+        val positive=repurchaseForm(FoodItem(name="牛奶",expiryDate=today,quantity="2",quantityUnit="盒"))
+        assertEquals("2",positive.quantity)
+        assertEquals("盒",positive.quantityUnit)
+        assertTrue(positive.inheritedSummary!!.contains("数量 2 盒"))
+
+        val processed=repurchaseForm(FoodItem(name="酸奶",expiryDate=today,quantity="0",quantityUnit="杯",status=FoodStatus.CONSUMED))
+        assertEquals("",processed.quantity)
+        assertEquals("",processed.quantityUnit)
+        assertFalse(processed.inheritedSummary!!.contains("数量"))
+    }
+
+    @Test fun `draft comparison ignores lookup status but protects entered values`() {
+        val baseline=FormState()
+        assertFalse(hasUnsavedFormChanges(baseline.copy(lookupInProgress=true,barcodeMessage="查询中"),baseline))
+        assertTrue(hasUnsavedFormChanges(baseline.copy(name="牛奶"),baseline))
+        assertTrue(hasUnsavedFormChanges(baseline.copy(quantity="2",quantityUnit="盒"),baseline))
+    }
+
+    @Test fun `save and continue never carries a unit without quantity`() {
+        val next=continuationForm(FormState(tag="乳品",location="冰箱",quantity="2",quantityUnit="盒"))
+        assertEquals("乳品",next.tag)
+        assertEquals("冰箱",next.location)
+        assertEquals("",next.quantity)
+        assertEquals("",next.quantityUnit)
     }
 }

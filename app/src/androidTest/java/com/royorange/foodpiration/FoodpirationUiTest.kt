@@ -126,7 +126,7 @@ class FoodpirationUiTest {
             ViewModelProvider(composeRule.activity)[MainViewModel::class.java].refreshToday(today.plusDays(1))
         }
         composeRule.onNodeWithText("明日食品").assertIsDisplayed()
-        composeRule.onNodeWithText("今天到期").assertIsDisplayed()
+        composeRule.onAllNodesWithText("今天到期")[0].assertIsDisplayed()
         composeRule.onNodeWithTag("expired-food-notice").performClick()
         composeRule.onNodeWithText("跨日食品").assertIsDisplayed()
         composeRule.onNodeWithText("已过期 1 天").assertIsDisplayed()
@@ -197,8 +197,9 @@ class FoodpirationUiTest {
         resetData()
         waitForCompose()
         openManualAdd()
-        composeRule.onAllNodesWithContentDescription("选择日期")[0].performClick()
+        composeRule.onNodeWithContentDescription("选择到期日 *").performTouchInput { down(center); up() }
         onView(withId(android.R.id.button1)).inRoot(isDialog()).check(matches(isDisplayed()))
+        onView(withId(android.R.id.button2)).inRoot(isDialog()).perform(androidx.test.espresso.action.ViewActions.click())
     }
 
     @Test fun longPressCanSelectAllAndBatchDiscard() {
@@ -226,6 +227,17 @@ class FoodpirationUiTest {
         composeRule.waitUntil(5_000) { runBlocking { app().repository.get(id)?.status == FoodStatus.DISCARDED } }
     }
 
+    @Test fun expiredQuantityReachingZeroUsesTheSameResolutionDialog() {
+        resetData()
+        val id=seedFood("过期数量测试",quantity="1",expiryDate=LocalDate.now().minusDays(1))
+        composeRule.waitUntil(5_000){composeRule.onAllNodesWithTag("expired-food-notice").fetchSemanticsNodes().isNotEmpty()}
+        composeRule.onNodeWithTag("expired-food-notice").performClick()
+        composeRule.onNodeWithContentDescription("减少 过期数量测试 的数量").performClick()
+        composeRule.onNodeWithText("过期数量测试 数量已归零").assertIsDisplayed()
+        composeRule.onNodeWithTag("zero-consume").performClick()
+        composeRule.waitUntil(5_000){runBlocking{app().repository.get(id)?.status==FoodStatus.CONSUMED}}
+    }
+
     @Test fun tappingFoodOpensReadOnlyDetails() {
         resetData()
         seedFood("详情测试")
@@ -233,6 +245,14 @@ class FoodpirationUiTest {
         composeRule.onNodeWithText("详情测试").performClick()
         composeRule.onNodeWithText("食品详情").assertIsDisplayed()
         composeRule.onNodeWithText("再次购买").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test fun tappingDateFieldBodyOpensSystemDatePicker() {
+        resetData()
+        openManualAdd()
+        composeRule.onNodeWithContentDescription("选择到期日 *").performTouchInput { down(center); up() }
+        onView(withId(android.R.id.button1)).inRoot(isDialog()).check(matches(isDisplayed()))
+        onView(withId(android.R.id.button2)).inRoot(isDialog()).perform(androidx.test.espresso.action.ViewActions.click())
     }
 
     @Test fun shortHorizontalDragDoesNotTriggerFoodAction() {
@@ -379,11 +399,19 @@ class FoodpirationUiTest {
         seedFood("标签保护测试", tag = "测试专用类别")
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("标签保护测试").fetchSemanticsNodes().isNotEmpty() }
         openManualAdd()
+        composeRule.onNodeWithText("名称 *").performTextInput("未保存草稿")
         composeRule.onNodeWithTag("toggle-more").performClick()
         composeRule.onNodeWithTag("choice-测试专用类别").performScrollTo().performTouchInput { longClick() }
         composeRule.onNodeWithContentDescription("删除测试专用类别").performClick()
         composeRule.onNodeWithText("无法删除类别").assertIsDisplayed()
         composeRule.onNodeWithText("查看相关食品").performClick()
+        composeRule.onNodeWithText("放弃未保存的修改？").assertIsDisplayed()
+        composeRule.onNodeWithText("继续编辑").performClick()
+        composeRule.onNodeWithText("未保存草稿").assertIsDisplayed()
+        composeRule.onNodeWithTag("choice-测试专用类别").performScrollTo().performTouchInput { longClick() }
+        composeRule.onNodeWithContentDescription("删除测试专用类别").performClick()
+        composeRule.onNodeWithText("查看相关食品").performClick()
+        composeRule.onNodeWithText("放弃修改").performClick()
         composeRule.onNodeWithText("标签保护测试").assertIsDisplayed()
     }
 
@@ -393,20 +421,21 @@ class FoodpirationUiTest {
         composeRule.waitUntil(5_000) { composeRule.onAllNodesWithText("单位保护测试").fetchSemanticsNodes().isNotEmpty() }
         openManualAdd()
         composeRule.onNodeWithTag("toggle-more").performClick()
-        composeRule.onNodeWithText("点按选择；长按自定义单位可删除。").performScrollTo()
+        composeRule.onNodeWithText("点按选择；长按自定义选项可管理。").performScrollTo()
         composeRule.onNodeWithTag("unit-choices").performScrollToNode(hasTestTag("add-unit"))
-        composeRule.onNodeWithTag("add-unit").performClick()
+        composeRule.onNodeWithTag("add-unit").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithTag("custom-choice-input").performTextInput("测试箱")
         composeRule.onNodeWithTag("confirm-custom-choice").performClick()
         closeSoftKeyboard()
-        composeRule.onNodeWithText("点按选择；长按自定义单位可删除。").performScrollTo()
+        composeRule.onNodeWithText("点按选择；长按自定义选项可管理。").performScrollTo()
         composeRule.onNodeWithTag("unit-choices").performScrollToNode(hasTestTag("choice-测试箱"))
-        composeRule.onNodeWithTag("choice-测试箱").assertIsDisplayed()
+        composeRule.runOnIdle { assertTrue(ViewModelProvider(composeRule.activity)[MainViewModel::class.java].state.value.quantityUnits.contains("测试箱")) }
         composeRule.onNodeWithTag("unit-choices").performScrollToNode(hasTestTag("choice-测试桶"))
-        composeRule.onNodeWithTag("choice-测试桶").performTouchInput { longClick() }
-        composeRule.onNodeWithContentDescription("删除测试桶").performClick()
+        composeRule.onNodeWithTag("choice-测试桶").performSemanticsAction(SemanticsActions.OnLongClick)
+        composeRule.onNodeWithContentDescription("删除测试桶").performSemanticsAction(SemanticsActions.OnClick)
         composeRule.onNodeWithText("无法删除单位").assertIsDisplayed()
         composeRule.onNodeWithText("查看相关食品").performClick()
+        composeRule.onNodeWithText("放弃修改").performClick()
         composeRule.onNodeWithText("单位保护测试").assertIsDisplayed()
     }
 

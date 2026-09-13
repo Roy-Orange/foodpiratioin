@@ -29,11 +29,11 @@ import java.time.format.FormatStyle
 fun FoodDetailScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDelete: (FoodItem) -> Unit) {
     val item = state.detailFood ?: return
     Column(modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(AppSpacing.lg), verticalArrangement = Arrangement.spacedBy(AppSpacing.md)) {
-        Card(shape = RoundedCornerShape(AppRadii.xLarge), colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)) {
+        Card(shape = RoundedCornerShape(AppRadii.xLarge), colors = CardDefaults.cardColors(containerColor = AppTheme.colors.surfacePrimary), border=androidx.compose.foundation.BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=.22f))) {
             Column(Modifier.fillMaxWidth().padding(AppSpacing.xl), horizontalAlignment = Alignment.CenterHorizontally) {
                 if (item.photoPath != null) PhotoPreview(item.photoPath) else FoodCategoryAvatar(item.name,item.tag)
                 Text(item.name, style = MaterialTheme.typography.headlineSmall, modifier = Modifier.padding(top = AppSpacing.md))
-                Text(detailStatus(item), color = detailStatusColor(item), style=MaterialTheme.typography.titleSmall)
+                Text(detailStatus(item), color = detailStatusColor(item), style=MaterialTheme.typography.headlineLarge,fontWeight=FontWeight.Bold,modifier=Modifier.padding(top=AppSpacing.sm))
                 if (item.customLabel != null) Surface(shape=RoundedCornerShape(AppRadii.small),color=MaterialTheme.colorScheme.secondaryContainer,modifier=Modifier.padding(top=AppSpacing.sm)){Text("🏷️ ${item.customLabel}",modifier=Modifier.padding(horizontal=AppSpacing.md,vertical=AppSpacing.sm),style=MaterialTheme.typography.labelLarge)}
             }
         }
@@ -76,7 +76,7 @@ fun FoodDetailScreen(state: UiState, vm: MainViewModel, modifier: Modifier, onDe
 @Composable private fun detailStatus(item: FoodItem): String = when (item.status) {
     FoodStatus.CONSUMED -> "已吃完"
     FoodStatus.DISCARDED -> "已丢弃"
-    FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalFoodDate.current, item.expiryDate).let { when { it < 0 -> "已过期 ${-it} 天"; it == 0 -> "今天到期"; else -> "剩 $it 天" } }
+    FoodStatus.ACTIVE -> FoodDates.daysBetween(LocalFoodDate.current, item.expiryDate).let { when { it < 0 -> "已过期 ${-it} 天"; it == 0 -> "今天到期"; else -> "${it} 天后到期" } }
 }
 @Composable private fun detailStatusColor(item: FoodItem) = when(item.status){
     FoodStatus.CONSUMED -> AppTheme.colors.expiryInactive

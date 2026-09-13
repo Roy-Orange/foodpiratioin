@@ -48,13 +48,13 @@ private fun FoodpirationContent(viewModel: MainViewModel, state: UiState, reques
     val snackbar = remember { SnackbarHostState() }
     val context = LocalContext.current
     var confirmDiscardForm by remember { mutableStateOf(false) }
+    var pendingFormNavigation by remember { mutableStateOf<(() -> Unit)?>(null) }
     var pendingDelete by remember { mutableStateOf<FoodItem?>(null) }
     var zeroQuantityItem by remember { mutableStateOf<FoodItem?>(null) }
     var batchStatus by remember { mutableStateOf<FoodStatus?>(null) }
     var showMoveSheet by remember { mutableStateOf(false) }
     var showAddMethod by remember { mutableStateOf(false) }
-    fun comparable(form:FormState)=form.copy(error=null,nameError=null,expiryError=null,quantityError=null,barcodeMessage=null,lookupInProgress=false,nameSource=null)
-    val formDirty = state.showForm && comparable(state.form) != comparable(state.formBaseline)
+    val formDirty = state.showForm && hasUnsavedFormChanges(state.form,state.formBaseline)
     val closeForm = { if (formDirty) confirmDiscardForm = true else viewModel.closeForm() }
     val pagerState = rememberPagerState(initialPage = state.tab.ordinal, pageCount = { AppTab.entries.size })
 
@@ -126,7 +126,9 @@ private fun FoodpirationContent(viewModel: MainViewModel, state: UiState, reques
         },
     ) { padding ->
         when {
-            state.showForm -> FoodFormScreen(state, viewModel, Modifier.padding(padding), onDelete = { pendingDelete = it })
+            state.showForm -> FoodFormScreen(state, viewModel, Modifier.padding(padding), onDelete = { pendingDelete = it }, onNavigateAway = { action ->
+                if (formDirty) { pendingFormNavigation = action; confirmDiscardForm = true } else action()
+            })
             state.showSettings -> SettingsScreen(state, viewModel, Modifier.padding(padding),
                 onQuickExport = { backupPrefs.getString("tree", null)?.let(Uri::parse)?.let(viewModel::exportBackup) ?: chooseBackupFolder.launch(null) },
                 onChooseExport = { chooseBackupFolder.launch(null) }, onShareExport = viewModel::shareBackup, onImport = { importBackup.launch(arrayOf("application/zip", "application/octet-stream", "application/x-zip-compressed")) })
@@ -134,7 +136,7 @@ private fun FoodpirationContent(viewModel: MainViewModel, state: UiState, reques
             else -> HorizontalPager(pagerState, Modifier.fillMaxSize().padding(padding).testTag("main-pager"), userScrollEnabled = !state.selectionMode) { page ->
                 when (AppTab.entries[page]) {
                     AppTab.INVENTORY -> InventoryScreen(state.copy(tab = AppTab.INVENTORY), viewModel, Modifier.fillMaxSize(), { pendingDelete = it }, { zeroQuantityItem = it }) { showAddMethod = true }
-                    AppTab.HISTORY -> HistoryScreen(state.copy(tab = AppTab.HISTORY), viewModel, Modifier.fillMaxSize(), onDelete = { pendingDelete = it })
+                    AppTab.HISTORY -> HistoryScreen(state.copy(tab = AppTab.HISTORY), viewModel, Modifier.fillMaxSize(), onDelete = { pendingDelete = it }, onZeroQuantity = { zeroQuantityItem = it })
                 }
             }
         }
@@ -149,8 +151,13 @@ private fun FoodpirationContent(viewModel: MainViewModel, state: UiState, reques
     zeroQuantityItem?.let { item -> ZeroQuantityDialog(item, { zeroQuantityItem = null }, { viewModel.consume(item); zeroQuantityItem = null }, { viewModel.discard(item); zeroQuantityItem = null }) }
     batchStatus?.let { status -> BatchStatusDialog(state.selectedFoodIds.size, status, { batchStatus = null }) { viewModel.batchMark(status); batchStatus = null } }
     if (showMoveSheet) MoveLocationSheet(state.locations, { showMoveSheet = false }, { viewModel.batchMove(it); showMoveSheet = false })
-    if (confirmDiscardForm) AlertDialog({ confirmDiscardForm = false }, title = { Text("放弃未保存的修改？") }, text = { Text("当前修改尚未保存，离开后将丢失。") }, confirmButton = { TextButton({ confirmDiscardForm = false; viewModel.closeForm() }) { Text("放弃修改", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ confirmDiscardForm = false }) { Text("继续编辑") } })
+    if (confirmDiscardForm) AlertDialog({ confirmDiscardForm = false; pendingFormNavigation = null }, title = { Text("放弃未保存的修改？") }, text = { Text("当前修改尚未保存，离开后将丢失。") }, confirmButton = { TextButton({ val action=pendingFormNavigation; pendingFormNavigation=null; confirmDiscardForm=false; if(action!=null) action() else viewModel.closeForm() }) { Text("放弃修改", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton({ confirmDiscardForm = false; pendingFormNavigation = null }) { Text("继续编辑") } })
     state.backup.summary?.let { summary -> BackupDialog(summary.exportedAt, summary.foodCount, summary.photoCount, state.backup.busy, viewModel::clearBackupMessage, { viewModel.restoreBackup(RestoreMode.REPLACE) }, { viewModel.restoreBackup(RestoreMode.MERGE) }) }
+}
+
+internal fun hasUnsavedFormChanges(current:FormState,baseline:FormState):Boolean {
+    fun comparable(form:FormState)=form.copy(error=null,nameError=null,expiryError=null,quantityError=null,barcodeMessage=null,lookupInProgress=false,nameSource=null)
+    return comparable(current)!=comparable(baseline)
 }
 
 @Composable
@@ -191,7 +198,7 @@ private fun AppTopBar(state: UiState, onBack: () -> Unit, onSettings: () -> Unit
 @Composable private fun SelectionBar(onConsume: () -> Unit, onDiscard: () -> Unit, onMove: () -> Unit) { Surface(color=AppTheme.colors.glassStrong,shadowElevation = 10.dp) { Row(Modifier.fillMaxWidth().navigationBarsPadding().padding(AppSpacing.sm), horizontalArrangement = Arrangement.SpaceEvenly) { TextButton(onConsume,Modifier.heightIn(min=AppSizes.touch)) { Icon(Icons.Default.Done, null); Text(" 吃完") }; TextButton(onDiscard, modifier = Modifier.heightIn(min=AppSizes.touch).testTag("batch-discard")) { Icon(Icons.Default.DeleteSweep, null); Text(" 丢弃") }; TextButton(onMove,Modifier.heightIn(min=AppSizes.touch)) { Icon(Icons.Default.Place, null); Text(" 移动") } } } }
 
 @Composable private fun ConfirmDeleteDialog(item: FoodItem, dismiss: () -> Unit, confirm: () -> Unit) { AlertDialog(dismiss, title = { Text("永久删除 ${item.name}？") }, text = { Text("删除后无法恢复。") }, confirmButton = { TextButton(confirm) { Text("删除", color = MaterialTheme.colorScheme.error) } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
-@Composable private fun ZeroQuantityDialog(item: FoodItem, dismiss: () -> Unit, consume: () -> Unit, discard: () -> Unit) { AlertDialog(dismiss, title = { Text("${item.name} 数量已归零") }, text = { Text("请选择这件食品的处理结果。") }, confirmButton = { TextButton(consume) { Text("已吃完") } }, dismissButton = { Row { TextButton(dismiss) { Text("取消") }; TextButton(discard) { Text("已丢弃", color = MaterialTheme.colorScheme.error) } } }) }
+@Composable private fun ZeroQuantityDialog(item: FoodItem, dismiss: () -> Unit, consume: () -> Unit, discard: () -> Unit) { AlertDialog(dismiss, title = { Text("${item.name} 数量已归零") }, text = { Text("请选择这件食品的处理结果。") }, confirmButton = { TextButton(consume,Modifier.testTag("zero-consume")) { Text("已吃完") } }, dismissButton = { Row { TextButton(dismiss) { Text("取消") }; TextButton(discard,Modifier.testTag("zero-discard")) { Text("已丢弃", color = MaterialTheme.colorScheme.error) } } }) }
 @Composable private fun BatchStatusDialog(count: Int, status: FoodStatus, dismiss: () -> Unit, confirm: () -> Unit) { val action=if(status==FoodStatus.CONSUMED)"标记为已吃完" else "标记为已丢弃"; AlertDialog(dismiss, title = { Text("$action？") }, text = { Text("将对已选择的 $count 件食品执行此操作。") }, confirmButton = { TextButton(confirm, modifier = Modifier.testTag("confirm-batch")) { Text("确认") } }, dismissButton = { TextButton(dismiss) { Text("取消") } }) }
 @Composable private fun MoveLocationSheet(locations: List<String>, dismiss: () -> Unit, select: (String?) -> Unit) { ModalBottomSheet(dismiss) { Column(Modifier.fillMaxWidth().fillMaxHeight(.75f).navigationBarsPadding()) { Text("移动到", style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold,modifier=Modifier.padding(horizontal=20.dp,vertical=12.dp));LazyColumn(Modifier.fillMaxWidth(),contentPadding=PaddingValues(horizontal=20.dp,vertical=4.dp)){item{TextButton({select(null)},Modifier.fillMaxWidth()){Text("未指定位置")}};items(locations){location->TextButton({select(location)},Modifier.fillMaxWidth()){Text(location)}}} } } }
 @Composable private fun BackupDialog(exportedAt: String, foodCount: Int, photoCount: Int, busy: Boolean, dismiss: () -> Unit, replace: () -> Unit, merge: () -> Unit) { AlertDialog({ if(!busy)dismiss() }, title={Text("导入备份")}, text={Column{Text("导出时间：$exportedAt\n食品：$foodCount 条\n照片：$photoCount 张\n\n请选择恢复方式。");if(busy)LinearProgressIndicator(Modifier.fillMaxWidth().padding(top=16.dp))}}, confirmButton={TextButton(replace,enabled=!busy){Text("覆盖当前数据")}}, dismissButton={Row{TextButton(dismiss,enabled=!busy){Text("取消")};TextButton(merge,enabled=!busy){Text("合并")}}}) }

@@ -39,6 +39,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.Role
 import com.royorange.foodpiration.R
 import com.royorange.foodpiration.ui.theme.AppRadii
 import com.royorange.foodpiration.ui.theme.AppSizes
@@ -95,20 +97,21 @@ fun Modifier.edgeSwipeBack(enabled:Boolean=true,onBack:()->Unit):Modifier = comp
     }
 }
 
-@Composable fun FoodCategoryAvatar(name:String,tag:String?){Surface(Modifier.size(AppSizes.avatar),shape=RoundedCornerShape(AppRadii.medium),color=MaterialTheme.colorScheme.primaryContainer){Box(contentAlignment=Alignment.Center){Text(foodEmoji(name,tag),style=MaterialTheme.typography.headlineSmall)}}}
+@Composable fun FoodCategoryAvatar(name:String,tag:String?){Surface(Modifier.size(AppSizes.avatar),shape=RoundedCornerShape(AppRadii.medium),color=AppTheme.colors.surfaceSecondary){Box(contentAlignment=Alignment.Center){Text(foodEmoji(name,tag),style=MaterialTheme.typography.headlineSmall)}}}
 @Composable fun FormSection(title:String,icon:ImageVector,content:@Composable ColumnScope.()->Unit){Card(shape=RoundedCornerShape(AppRadii.large),colors=CardDefaults.cardColors(containerColor=AppTheme.colors.surfacePrimary),border=BorderStroke(1.dp,MaterialTheme.colorScheme.outline.copy(alpha=.28f))){Column(Modifier.fillMaxWidth().padding(AppSpacing.lg)){Row(verticalAlignment=Alignment.CenterVertically){Icon(icon,null,tint=MaterialTheme.colorScheme.primary);Spacer(Modifier.width(AppSpacing.sm));Text(title,style=MaterialTheme.typography.titleMedium)};Spacer(Modifier.height(AppSpacing.md));content()}}}
-@Composable fun Field(value:String,onValue:(String)->Unit,label:String,modifier:Modifier=Modifier.fillMaxWidth(),keyboard:KeyboardType=KeyboardType.Text,error:String?=null){OutlinedTextField(value,onValue,modifier.heightIn(min=AppSizes.control),label={Text(label)},singleLine=true,keyboardOptions=KeyboardOptions(keyboardType=keyboard),isError=error!=null,supportingText=error?.let{{Text(it)}},shape=RoundedCornerShape(AppRadii.medium))}
-@Composable fun FixedChoice(label:String,value:String,options:List<String>,modifier:Modifier=Modifier.fillMaxWidth(),onValue:(String)->Unit){
+@Composable fun Field(value:String,onValue:(String)->Unit,label:String,modifier:Modifier=Modifier.fillMaxWidth(),keyboard:KeyboardType=KeyboardType.Text,error:String?=null,readOnly:Boolean=false){OutlinedTextField(value,onValue,modifier.heightIn(min=AppSizes.control),label={Text(label)},singleLine=true,readOnly=readOnly,keyboardOptions=KeyboardOptions(keyboardType=keyboard),isError=error!=null,supportingText=error?.let{{Text(it)}},shape=RoundedCornerShape(AppRadii.medium))}
+@Composable fun FixedChoice(label:String,value:String,options:List<String>,modifier:Modifier=Modifier.fillMaxWidth(),enabled:Boolean=true,onValue:(String)->Unit){
     var open by remember{mutableStateOf(false)}
-    ExposedDropdownMenuBox(open,{open=it},modifier){
+    ExposedDropdownMenuBox(open,{if(enabled)open=it},modifier){
         OutlinedTextField(
             value=value,
             onValueChange={},
             modifier=Modifier.menuAnchor(ExposedDropdownMenuAnchorType.PrimaryNotEditable).fillMaxWidth().heightIn(min=AppSizes.control),
-            label={Text(label)},
+            label={Text(if(enabled)label else "$label（自动，只读）")},
+            enabled=enabled,
             readOnly=true,
             singleLine=true,
-            trailingIcon={ExposedDropdownMenuDefaults.TrailingIcon(open)},
+            trailingIcon={if(enabled)ExposedDropdownMenuDefaults.TrailingIcon(open)},
             shape=RoundedCornerShape(AppRadii.medium),
         )
         ExposedDropdownMenu(open,{open=false}){
@@ -123,7 +126,7 @@ private val ChoiceChipCornerRadius=AppRadii.medium
 
 @Composable fun DashedAddChip(description:String,modifier:Modifier=Modifier,onClick:()->Unit){
     val color=MaterialTheme.colorScheme.primary
-    Box(modifier.padding(top=5.dp,end=5.dp).width(ChoiceChipMinWidth).height(ChoiceChipHeight).drawBehind{val width=1.5.dp.toPx();drawRoundRect(color=color,style=Stroke(width=width,pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),5.dp.toPx()))),cornerRadius=androidx.compose.ui.geometry.CornerRadius(ChoiceChipCornerRadius.toPx()))}.clickable(onClick=onClick).semantics{contentDescription=description},contentAlignment=Alignment.Center){Icon(Icons.Default.Add,null,tint=color)}
+    Box(modifier.width(ChoiceChipMinWidth).height(ChoiceChipHeight).clickable(onClick=onClick).semantics{contentDescription=description}.drawBehind{val width=1.5.dp.toPx();drawRoundRect(color=color,style=Stroke(width=width,pathEffect=PathEffect.dashPathEffect(floatArrayOf(7.dp.toPx(),5.dp.toPx()))),cornerRadius=androidx.compose.ui.geometry.CornerRadius(ChoiceChipCornerRadius.toPx()))},contentAlignment=Alignment.Center){Icon(Icons.Default.Add,null,tint=color)}
 }
 
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
@@ -139,7 +142,7 @@ private val ChoiceChipCornerRadius=AppRadii.medium
         if(deleting) Surface(Modifier.align(Alignment.TopEnd).size(24.dp).clickable{deleting=false;onDelete()},shape=RoundedCornerShape(12.dp),color=MaterialTheme.colorScheme.error){Box(contentAlignment=Alignment.Center){Icon(Icons.Default.Close,"删除$value",Modifier.size(15.dp),tint=MaterialTheme.colorScheme.onError)}}
     }
 }
-@Composable fun DateInput(label:String,value:LocalDate?,derived:Boolean,onPick:(LocalDate?)->Unit,onClear:()->Unit,error:String?=null){OutlinedTextField(value?.let(::formatDate).orEmpty(),{},Modifier.fillMaxWidth().padding(top=AppSpacing.xs).heightIn(min=AppSizes.control),label={Text(if(derived)"$label（自动）" else label)},readOnly=true,enabled=!derived,isError=error!=null,supportingText=error?.let{{Text(it)}},trailingIcon={Row{if(value!=null&&!derived)IconButton(onClear){Icon(Icons.Default.Close,"清除")};if(!derived)IconButton({onPick(value)}){Icon(Icons.Default.CalendarMonth,"选择日期")}}},shape=RoundedCornerShape(AppRadii.medium))}
+@Composable fun DateInput(label:String,value:LocalDate?,derived:Boolean,onPick:(LocalDate?)->Unit,onClear:()->Unit,error:String?=null){Row(Modifier.fillMaxWidth(),verticalAlignment=Alignment.CenterVertically){Box(Modifier.weight(1f).padding(top=AppSpacing.xs)){OutlinedTextField(value?.let(::formatDate).orEmpty(),{},Modifier.fillMaxWidth().heightIn(min=AppSizes.control).then(if(!derived)Modifier.clearAndSetSemantics{}else Modifier),label={Text(if(derived)"$label（自动计算，只读）" else "$label（点按选择）")},readOnly=true,enabled=!derived,isError=error!=null,supportingText=error?.let{{Text(it)}},trailingIcon={if(!derived)Icon(Icons.Default.CalendarMonth,null)},shape=RoundedCornerShape(AppRadii.medium));if(!derived){val description=listOfNotNull("选择$label",value?.let(::formatDate),error).joinToString("，");Box(Modifier.matchParentSize().clickable(role=Role.Button){onPick(value)}.semantics{contentDescription=description})}};if(value!=null&&!derived)IconButton(onClear,Modifier.size(AppSizes.touch)){Icon(Icons.Default.Close,"清除$label")}}}
 @Composable fun ReminderSwitch(label:String,checked:Boolean,onChecked:(Boolean)->Unit){Row(Modifier.fillMaxWidth().heightIn(min=52.dp),verticalAlignment=Alignment.CenterVertically){Text(label,Modifier.weight(1f));Switch(checked,onChecked)}}
 
 private val photoCache = object : android.util.LruCache<String, ImageBitmap>(12 * 1024) {
@@ -162,7 +165,7 @@ private fun decodeSampled(path: String, requestedWidth: Int, requestedHeight: In
     val loaded by produceState(false to null as ImageBitmap?,path,widthPx,heightPx){value=true to withContext(Dispatchers.IO){decodeSampled(path,widthPx,heightPx)}}
     Box(modifier,contentAlignment=Alignment.Center){when{!loaded.first->CircularProgressIndicator(Modifier.size(20.dp),strokeWidth=2.dp);loaded.second==null->Icon(Icons.Default.BrokenImage,stringResource(R.string.photo_unreadable));else->Image(loaded.second!!,description,Modifier.fillMaxSize(),contentScale=ContentScale.Crop)}}
 }
-@Composable fun PhotoThumb(path:String){val px=with(LocalDensity.current){AppSizes.avatar.roundToPx()};SampledPhoto(path,px,px,stringResource(R.string.food_photo),Modifier.size(AppSizes.avatar).clip(RoundedCornerShape(AppRadii.medium)))}
+@Composable fun PhotoThumb(path:String){val px=with(LocalDensity.current){AppSizes.avatar.roundToPx()};Surface(Modifier.size(AppSizes.avatar),shape=RoundedCornerShape(AppRadii.medium),color=AppTheme.colors.surfaceSecondary){SampledPhoto(path,px,px,stringResource(R.string.food_photo),Modifier.fillMaxSize().clip(RoundedCornerShape(AppRadii.medium)))}}
 @Composable fun PhotoPreview(path:String){SampledPhoto(path,1080,540,stringResource(R.string.food_photo_preview),Modifier.fillMaxWidth().height(180.dp).clip(RoundedCornerShape(AppRadii.medium)))}
 
 fun showDatePicker(context:android.content.Context,initial:LocalDate?,onDate:(LocalDate)->Unit){val date=initial?:LocalDate.now();DatePickerDialog(context,{_,year,month,day->onDate(LocalDate.of(year,month+1,day))},date.year,date.monthValue-1,date.dayOfMonth).show()}

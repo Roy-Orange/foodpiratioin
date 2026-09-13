@@ -26,10 +26,20 @@ data class FormState(
     val productionDate: LocalDate? = null, val shelfLifeValue: String = "", val shelfLifeUnit: ShelfLifeUnit = ShelfLifeUnit.DAYS,
     val expiryDate: LocalDate? = null, val location: String = "", val quantity: String = "", val quantityUnit: String = "", val photoPath: String? = null,
     val remindDay: Boolean = true, val remindWeek: Boolean = true, val remindMonth: Boolean = false, val remindTwoMonths: Boolean = false, val remindThreeMonths: Boolean = false,
-    val derivedField: DateField? = null, val error: String? = null, val nameError: String? = null, val expiryError: String? = null, val quantityError: String? = null,
+    val derivedField: DateField? = null, val inheritedSummary: String? = null, val error: String? = null, val nameError: String? = null, val expiryError: String? = null, val quantityError: String? = null,
 )
 
 data class BackupUiState(val summary: BackupSummary? = null, val source: Uri? = null, val shareUri: Uri? = null, val busy: Boolean = false, val message: String? = null)
+
+internal fun repurchaseForm(item:FoodItem):FormState {
+    val positiveQuantity=item.quantity?.let(FoodQuantities::parse)?.takeIf{it>BigDecimal.ZERO}
+    val quantity=positiveQuantity?.let(FoodQuantities::storageValue).orEmpty()
+    val unit=item.quantityUnit.orEmpty().takeIf{quantity.isNotEmpty()}.orEmpty()
+    val inherited=listOfNotNull(item.tag?.let{"类别 $it"},item.location?.let{"位置 $it"},quantity.takeIf(String::isNotEmpty)?.let{"数量 $it${unit.takeIf(String::isNotEmpty)?.let{" $it"}.orEmpty()}"}).joinToString(" · ").ifBlank{"名称和提醒设置"}
+    return FormState(name=item.name,barcode=item.barcode,tag=item.tag.orEmpty(),customLabel=item.customLabel.orEmpty(),location=item.location.orEmpty(),quantity=quantity,quantityUnit=unit,remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth,inheritedSummary=inherited)
+}
+
+internal fun continuationForm(form:FormState)=FormState(tag=form.tag,customLabel=form.customLabel,location=form.location,remindDay=form.remindDay,remindWeek=form.remindWeek,remindMonth=form.remindMonth)
 
 internal fun choicesByUsage(choices: List<String>, usedValues: List<String?>): List<String> {
     val counts = usedValues.filterNotNull().groupingBy { it }.eachCount()
@@ -51,10 +61,13 @@ data class UiState(
     fun withFilter(value: FoodFilter) = if (tab == AppTab.INVENTORY) copy(inventoryFilter = value)
         else copy(historyFilter = value.copy(window = ExpiryWindow.ALL))
     val filteredFoods get() = foods.applyFilter(filter, today)
+    private val unfilteredInventoryFoods get() = foods.filter { it.status == FoodStatus.ACTIVE && !it.expiryDate.isBefore(today) }
     val inventoryFoods get() = foods.applyFilter(inventoryFilter, today).filter { it.status == FoodStatus.ACTIVE && !it.expiryDate.isBefore(today) }
     private val historyFoods get() = foods.applyFilter(historyFilter.copy(window = ExpiryWindow.ALL), today)
     val expiredFoods get() = historyFoods.filter { it.status == FoodStatus.ACTIVE && it.expiryDate.isBefore(today) }
     val weekFoods get() = inventoryFoods.filter { FoodDates.daysBetween(today, it.expiryDate) in 0..7 }
+    val todayCount get() = unfilteredInventoryFoods.count { it.expiryDate == today }
+    val nextSevenDaysCount get() = unfilteredInventoryFoods.count { FoodDates.daysBetween(today, it.expiryDate) in 0..7 }
     val monthFoods get() = inventoryFoods.filter { FoodDates.daysBetween(today, it.expiryDate) in 8..30 }
     val laterFoods get() = inventoryFoods.filter { FoodDates.daysBetween(today, it.expiryDate) > 30 }
     val activeFoods get() = inventoryFoods
@@ -284,7 +297,7 @@ class MainViewModel @JvmOverloads constructor(
                     photos.deleteIfReplaced(old?.photoPath, photoPath)
                 }.onSuccess {
                     if (f.quantityUnit.isNotBlank() && f.quantityUnit !in DefaultQuantityUnits) addDictionaryValue("units", f.quantityUnit)
-                    val next = if (continueAdding) FormState(tag=f.tag, customLabel=f.customLabel, location=f.location, quantityUnit=f.quantityUnit, remindDay=f.remindDay, remindWeek=f.remindWeek, remindMonth=f.remindMonth) else FormState()
+                    val next = if (continueAdding) continuationForm(f) else FormState()
                     val continueScanning = continueAdding && f.barcode != null
                     mutable.update { it.copy(showForm=continueAdding&&!continueScanning, showScanner=continueScanning, form=next, formBaseline=next, savedMessage=if(continueAdding)"已保存 ${f.name.trim()}，可以继续添加" else "已保存 ${f.name.trim()}") }
                 }.onFailure { error ->
@@ -304,7 +317,7 @@ class MainViewModel @JvmOverloads constructor(
     }
     fun edit(item: FoodItem) = openForm(FormState(editingId=item.id,name=item.name,barcode=item.barcode,tag=item.tag.orEmpty(),customLabel=item.customLabel.orEmpty(),productionDate=item.productionDate,shelfLifeValue=item.shelfLifeValue?.toString().orEmpty(),shelfLifeUnit=item.shelfLifeUnit?:ShelfLifeUnit.DAYS,expiryDate=item.expiryDate,location=item.location.orEmpty(),quantity=item.quantity.orEmpty(),quantityUnit=item.quantityUnit.orEmpty(),photoPath=item.photoPath,remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth,remindTwoMonths=item.remindTwoMonths,remindThreeMonths=item.remindThreeMonths,derivedField=when { item.productionDate!=null&&item.shelfLifeValue!=null->DateField.EXPIRY;item.productionDate!=null->DateField.SHELF_LIFE;item.shelfLifeValue!=null->DateField.PRODUCTION;else->null }))
     fun duplicate(item: FoodItem) = openForm(FormState(name=item.name,barcode=item.barcode,tag=item.tag.orEmpty(),customLabel=item.customLabel.orEmpty(),productionDate=item.productionDate,shelfLifeValue=item.shelfLifeValue?.toString().orEmpty(),shelfLifeUnit=item.shelfLifeUnit?:ShelfLifeUnit.DAYS,expiryDate=item.expiryDate,location=item.location.orEmpty(),quantity=item.quantity.orEmpty(),quantityUnit=item.quantityUnit.orEmpty(),remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth,remindTwoMonths=item.remindTwoMonths,remindThreeMonths=item.remindThreeMonths,derivedField=when { item.productionDate!=null&&item.shelfLifeValue!=null->DateField.EXPIRY;item.productionDate!=null->DateField.SHELF_LIFE;else->null }))
-    fun repurchase(item: FoodItem) = openForm(FormState(name=item.name,barcode=item.barcode,tag=item.tag.orEmpty(),customLabel=item.customLabel.orEmpty(),location=item.location.orEmpty(),quantityUnit=item.quantityUnit.orEmpty(),remindDay=item.remindDay,remindWeek=item.remindWeek,remindMonth=item.remindMonth))
+    fun repurchase(item: FoodItem) = openForm(repurchaseForm(item))
     fun delete(item: FoodItem) = viewModelScope.launch { repository.delete(item); photos.delete(item.photoPath) }
     fun consume(item: FoodItem) = recordAction("已将 ${item.name} 标记为吃完") { repository.consume(item.id) }
     fun discard(item: FoodItem) = recordAction("已将 ${item.name} 标记为丢弃") { repository.discard(item.id) }
