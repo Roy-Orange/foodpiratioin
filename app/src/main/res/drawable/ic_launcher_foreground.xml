@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Open time ring: a clear expiry-tracking cue behind the refrigerator. -->
+    <path android:fillColor="#00000000" android:strokeColor="#FF2870DC" android:strokeWidth="4" android:strokeLineCap="round" android:pathData="M54,18a36,36 0,1 0,0.1,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M32,35c0,-3.9 3.1,-7 7,-7h27c3.9,0 7,3.1 7,7v48H32z" />
+    <!-- Freezer divide and blue hardware retain a flat refrigerator silhouette. -->
+    <path android:fillColor="#FF2870DC" android:pathData="M32,47h41v3H32zM39,35h4v8h-4zM39,53h4v15h-4z" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M35,83h7v5h-7zM63,83h7v5h-7z" />
+    <!-- Clock badge: deliberately large enough to remain recognizable on the Home Screen. -->
+    <path android:fillColor="#FF1765D8" android:pathData="M72,64a15,15 0,1 0,0.1,0" />
+    <path android:fillColor="#FFFFFFFF" android:pathData="M70,55h4v10l6,3l-2,3l-8,-4z" />
+</vector>
